@@ -1404,7 +1404,8 @@ void Stories::sendMarkAsReadRequest(
 	};
 
 	if (Extera::GhostStories()) {
-		finish();
+		_markReadRequests.remove(peerId);
+		checkQuitPreventFinished();
 		return;
 	}
 	const auto api = &_owner->session().api();
@@ -1425,6 +1426,11 @@ void Stories::checkQuitPreventFinished() {
 
 void Stories::sendMarkAsReadRequests() {
 	_markReadTimer.cancel();
+	if (Extera::GhostStories()) {
+		_markReadPending.clear();
+		checkQuitPreventFinished();
+		return;
+	}
 	for (auto i = begin(_markReadPending); i != end(_markReadPending);) {
 		const auto peerId = *i;
 		if (_markReadRequests.contains(peerId)) {

@@ -597,7 +597,10 @@ void Manager::paintButton(
 	const auto scaleMin = Button::ScaleForState(ButtonState::Hidden);
 	const auto scaleMax = Button::ScaleForState(ButtonState::Active);
 	const auto progress = (scale - scaleMin) / (scaleMax - scaleMin);
-	const auto frame = int(base::SafeRound(progress * (kFramesCount - 1)));
+	const auto frame = std::clamp(
+		int(base::SafeRound(progress * (kFramesCount - 1))),
+		0,
+		kFramesCount - 1);
 	const auto useScale = scaleMin
 		+ (frame / float64(kFramesCount - 1)) * (scaleMax - scaleMin);
 	paintButton(p, context, button, frame, useScale);

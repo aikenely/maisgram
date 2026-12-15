@@ -542,6 +542,7 @@ Application::~Application() {
 	_private->proxyRotation = nullptr;
 	_domain->finish();
 	MTP::WebProxy::Transport::Shutdown();
+	Extera::WsProxy::Shutdown();
 
 	Local::finish();
 

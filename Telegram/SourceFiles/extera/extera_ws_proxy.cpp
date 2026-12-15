@@ -108,6 +108,9 @@ State &Instance() {
 }
 
 void DisableOurProxyIfActive() {
+	if (!Core::IsAppLaunched() || Core::Quitting()) {
+		return;
+	}
 	const auto &settings = Core::App().settings().proxy();
 	if (settings.isEnabled() && IsOurs(settings.selected())) {
 		Core::App().setCurrentProxy(
@@ -137,7 +140,11 @@ void ProbeReady(QProcess *process, int port, quint64 gen) {
 		st.probing = false;
 		sock->disconnectFromHost();
 		sock->deleteLater();
-		if (st.stopping || st.generation != gen || st.process != process) {
+		if (st.stopping
+			|| !Core::IsAppLaunched()
+			|| Core::Quitting()
+			|| st.generation != gen
+			|| st.process != process) {
 			return;
 		}
 		if (st.readyTimer) {
@@ -166,7 +173,10 @@ void Launch();
 
 void ScheduleRestart() {
 	auto &state = Instance();
-	if (state.stopping || !Enabled()) {
+	if (state.stopping
+		|| !Core::IsAppLaunched()
+		|| Core::Quitting()
+		|| !Enabled()) {
 		return;
 	} else if (state.restarts >= kMaxRestarts) {
 		DisableOurProxyIfActive();
@@ -261,7 +271,11 @@ void Launch() {
 	state.probing = false;
 	QObject::connect(process, &QProcess::started, [=] {
 		auto &st = Instance();
-		if (st.stopping || st.generation != gen || st.process != process) {
+		if (st.stopping
+			|| !Core::IsAppLaunched()
+			|| Core::Quitting()
+			|| st.generation != gen
+			|| st.process != process) {
 			return;
 		}
 		st.readyTimer = std::make_unique<base::Timer>([=] {
@@ -342,6 +356,21 @@ void Start() {
 	if (Enabled()) {
 		Instance().restarts = 0;
 		Launch();
+	}
+}
+
+void Shutdown() {
+	auto &state = Instance();
+	state.stopping = true;
+	++state.generation;
+	state.probing = false;
+	state.readyTimer = nullptr;
+	state.restartTimer = nullptr;
+	if (const auto process = base::take(state.process)) {
+		process->disconnect();
+		process->kill();
+		process->waitForFinished(1000);
+		process->deleteLater();
 	}
 }
 
