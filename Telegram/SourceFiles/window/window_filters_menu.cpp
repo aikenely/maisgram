@@ -1441,11 +1441,11 @@ void FiltersMenu::showMenu(QPoint position, FilterId id) {
 		return;
 	}
 	const auto i = _filters.find(id);
-	if ((i == end(_filters)) && id) {
+	if (i == end(_filters)) {
 		return;
 	}
 	_popupMenu = base::make_unique_q<Ui::PopupMenu>(
-		i->second.get(),
+		&_outer,
 		st::popupMenuWithIcons);
 	const auto addAction = Ui::Menu::CreateAddActionCallback(_popupMenu);
 	if (id) {
@@ -1499,17 +1499,35 @@ void FiltersMenu::applyReorder(
 	}
 
 	const auto filters = &_session->session().data().chatsFilters();
-	const auto &list = filters->list();
 	if (!premium()) {
-		if (list[0].id() != FilterId()) {
+		if (!filters->list().empty()
+			&& filters->list()[0].id() != FilterId()) {
 			filters->moveAllToFront();
 		}
 	}
-	Assert(oldPosition >= 0 && oldPosition < list.size());
-	Assert(newPosition >= 0 && newPosition < list.size());
-	const auto id = list[oldPosition].id();
+	const auto &list = filters->list();
+	auto visibleIndices = std::vector<int>();
+	visibleIndices.reserve(list.size());
+	for (auto i = 0; i != int(list.size()); ++i) {
+		if (Extera::Bool(u"hide_all_chats"_q) && !list[i].id()) {
+			continue;
+		}
+		visibleIndices.push_back(i);
+	}
+	if (oldPosition < 0
+		|| newPosition < 0
+		|| oldPosition >= int(visibleIndices.size())
+		|| newPosition >= int(visibleIndices.size())) {
+		return;
+	}
+	const auto oldListIndex = visibleIndices[oldPosition];
+	const auto newListIndex = visibleIndices[newPosition];
+	const auto id = list[oldListIndex].id();
 	const auto i = _filters.find(id);
 	Assert(i != end(_filters));
+	if (i == end(_filters)) {
+		return;
+	}
 	Assert(i->second == widget);
 
 	auto order = ranges::views::all(
@@ -1517,7 +1535,7 @@ void FiltersMenu::applyReorder(
 	) | ranges::views::transform(
 		&Data::ChatFilter::id
 	) | ranges::to_vector;
-	base::reorder(order, oldPosition, newPosition);
+	base::reorder(order, oldListIndex, newListIndex);
 
 	_ignoreRefresh = true;
 	filters->saveOrder(order);
