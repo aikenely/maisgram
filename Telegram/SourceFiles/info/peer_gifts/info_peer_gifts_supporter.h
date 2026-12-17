@@ -23,15 +23,10 @@ private:
 
 namespace Info::PeerGifts {
 
-class SupporterIssueButton final : public Ui::AbstractButton {
-public:
-	explicit SupporterIssueButton(QWidget *parent);
-
-protected:
-	void paintEvent(QPaintEvent *e) override;
-};
-
-void ShowIssueSupporterGiftDialog(QWidget *parent, uint64 issuerId);
+void ShowIssueSupporterGiftDialog(
+	QWidget *parent,
+	uint64 issuerId,
+	uint64 targetUserId = 0);
 
 void ShowSupporterModerationDialog(
 	QWidget *parent,

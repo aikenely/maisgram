@@ -14,6 +14,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "extera/extera_badges.h"
 #include "extera/extera_plugin_trust.h"
+#include "extera/extera_supporter_gifts.h"
+#include "info/peer_gifts/info_peer_gifts_supporter.h"
 
 #include "api/api_peer_colors.h"
 #include "api/api_peer_photo.h"
@@ -3272,6 +3274,28 @@ void TopBar::showTopBarMenu(
 		fillTopBarMenu(
 			controller,
 			Ui::Menu::CreateAddActionCallback(_peerMenu));
+	}
+	if (_peer && _peer->isUser()) {
+		const auto issuerId = controller->session().userId().bare;
+		if (Extera::SupporterGifts::CanIssue(issuerId)) {
+			const auto targetId = _peer->id.value;
+			const auto parent = controller->widget().get();
+			if (!_peerMenu->empty()) {
+				_peerMenu->addSeparator();
+			}
+			_peerMenu->addAction(u"Выдать подарок Комару"_q, [=] {
+				Info::PeerGifts::ShowIssueSupporterGiftDialog(
+					parent,
+					issuerId,
+					targetId);
+			}, &st::menuIconGiftPremium);
+			_peerMenu->addAction(u"Забанить в MawGram"_q, [=] {
+				Info::PeerGifts::ShowSupporterModerationDialog(
+					parent,
+					issuerId,
+					targetId);
+			}, &st::menuIconBlock);
+		}
 	}
 	if (_peerMenu->empty()) {
 		_peerMenu = nullptr;

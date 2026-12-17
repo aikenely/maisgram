@@ -268,7 +268,6 @@ private:
 	std::unique_ptr<Ui::SubTabs> _collectionsTabs;
 	std::unique_ptr<Ui::RpWidget> _about;
 	std::unique_ptr<SupporterGiftCard> _supporterGift;
-	std::unique_ptr<SupporterIssueButton> _supporterIssue;
 	rpl::event_stream<> _scrollToTop;
 	rpl::variable<bool> _collectionEmpty;
 	bool _pendingCollectionReorder = false;
@@ -369,15 +368,6 @@ InnerWidget::InnerWidget(
 	if (_peer->isUser() && !_addingToCollectionId) {
 		_supporterGift = std::make_unique<SupporterGiftCard>(this);
 		_supporterGift->hide();
-		if (_peer->isSelf() && Extera::SupporterGifts::CanIssue(
-				_window->session().userId().bare)) {
-			_supporterIssue = std::make_unique<SupporterIssueButton>(this);
-			_supporterIssue->hide();
-			const auto raw = _supporterIssue.get();
-			raw->clicks() | rpl::on_next([=](Qt::MouseButton) {
-				ShowIssueSupporterGiftDialog(this, _window->session().userId().bare);
-			}, raw->lifetime());
-		}
 		updateSupporterGiftVisibility();
 		Extera::SupporterGifts::Changes(
 		) | rpl::on_next([=] {
@@ -844,24 +834,10 @@ void InnerWidget::updateSupporterGiftVisibility() {
 	} else {
 		_supporterGift->hide();
 	}
-	if (_supporterIssue) {
-		const auto canIssue = _peer->isSelf()
-			&& !_addingToCollectionId
-			&& !_descriptor.current().collectionId
-			&& Extera::SupporterGifts::CanIssue(_window->session().userId().bare);
-		if (canIssue) {
-			_supporterIssue->show();
-		} else {
-			_supporterIssue->hide();
-		}
-	}
 }
 
 int InnerWidget::supporterGiftExtraHeight() const {
 	auto result = 0;
-	if (_supporterIssue && !_supporterIssue->isHidden()) {
-		result += _supporterIssue->height() + 10;
-	}
 	if (_supporterGift && !_supporterGift->isHidden()) {
 		result += _supporterGift->height() + st::giftBoxPadding.bottom();
 	}
@@ -1451,8 +1427,8 @@ void InnerWidget::refreshAbout() {
 		_about = std::move(about);
 		resizeToWidth(width());
 	} else if (_list->empty()
-		&& ((_supporterGift && !_supporterGift->isHidden())
-			|| (_supporterIssue && !_supporterIssue->isHidden()))) {
+		&& _supporterGift
+		&& !_supporterGift->isHidden()) {
 		if (_about) {
 			_about = nullptr;
 			resizeToWidth(width());
@@ -1850,18 +1826,6 @@ int InnerWidget::resizeGetHeight(int width) {
 		result += _collectionsTabs->height();
 	} else {
 		result += padding.bottom();
-	}
-	if (_supporterIssue && !_supporterIssue->isHidden()) {
-		const auto buttonWidth = std::min(
-			std::max(0, width - padding.left() - padding.right()),
-			420);
-		const auto buttonLeft = (width - buttonWidth) / 2;
-		_supporterIssue->setGeometry(
-			buttonLeft,
-			result,
-			buttonWidth,
-			_supporterIssue->height());
-		result += _supporterIssue->height() + 10;
 	}
 	if (_supporterGift && !_supporterGift->isHidden()) {
 		const auto cardWidth = std::max(0, width - padding.left() - padding.right());

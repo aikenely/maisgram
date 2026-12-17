@@ -740,12 +740,7 @@ rpl::producer<int> PeerGiftsCountValue(not_null<PeerData*> peer) {
 			return 0;
 		}
 		const auto userId = peer->id.value;
-		return (Extera::SupporterGifts::ForUser(userId)
-			|| (peer->isSelf()
-				&& Extera::SupporterGifts::CanIssue(
-					peer->session().userId().bare)))
-			? 1
-			: 0;
+		return Extera::SupporterGifts::ForUser(userId) ? 1 : 0;
 	};
 	auto local = rpl::single(localCount()) | rpl::then(
 		Extera::SupporterGifts::Changes()

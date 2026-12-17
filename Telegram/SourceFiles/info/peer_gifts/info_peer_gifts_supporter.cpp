@@ -263,42 +263,19 @@ void SupporterGiftCard::paintEvent(QPaintEvent *e) {
 	p.drawText(QRectF(pill.left(), r.top() + 72., pill.width(), 16.), Qt::AlignCenter, tier.toUpper());
 }
 
-SupporterIssueButton::SupporterIssueButton(QWidget *parent)
-: Ui::AbstractButton(parent) {
-	setFixedHeight(42);
-	setCursor(Qt::PointingHandCursor);
-}
-
-void SupporterIssueButton::paintEvent(QPaintEvent *e) {
-	(void)e;
-	auto p = QPainter(this);
-	p.setRenderHint(QPainter::Antialiasing, true);
-	const auto r = QRectF(rect()).adjusted(1., 1., -1., -1.);
-	auto gradient = QLinearGradient(r.topLeft(), r.right());
-	gradient.setColorAt(0., QColor(245, 188, 64));
-	gradient.setColorAt(0.5, QColor(255, 224, 139));
-	gradient.setColorAt(1., QColor(215, 137, 44));
-	p.setPen(QPen(QColor(255, 244, 208), 1.2));
-	p.setBrush(gradient);
-	p.drawRoundedRect(r, 16., 16.);
-	auto font = p.font();
-	font.setFamily(u"Segoe UI"_q);
-	font.setPixelSize(12);
-	font.setWeight(QFont::DemiBold);
-	font.setLetterSpacing(QFont::AbsoluteSpacing, 0.8);
-	p.setFont(font);
-	p.setPen(QColor(68, 40, 8));
-	p.drawText(r, Qt::AlignCenter, u"ВЫДАТЬ ПОДАРОК ПОДДЕРЖКИ КОМАРУ"_q);
-}
-
-void ShowIssueSupporterGiftDialog(QWidget *parent, uint64 issuerId) {
+void ShowIssueSupporterGiftDialog(
+	QWidget *parent,
+	uint64 issuerId,
+	uint64 targetUserId) {
 	auto dialog = QDialog(parent);
 	dialog.setWindowTitle(u"Подарок поддержки MawGram"_q);
 	dialog.setMinimumWidth(420);
 	auto layout = QVBoxLayout(&dialog);
 	layout->setSpacing(10);
 	layout->addWidget(new QLabel(u"Telegram ID получателя:"_q, &dialog));
-	auto recipient = new QLineEdit(&dialog);
+	auto recipient = new QLineEdit(
+		targetUserId ? QString::number(targetUserId) : QString(),
+		&dialog);
 	recipient->setPlaceholderText(u"Например, 123456789"_q);
 	layout->addWidget(recipient);
 	layout->addWidget(new QLabel(u"Расцветка котика Комару:"_q, &dialog));
