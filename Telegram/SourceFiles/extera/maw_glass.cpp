@@ -1,4 +1,5 @@
 #include "extera/maw_glass.h"
+#include "extera/maw_music_island.h"
 #include "extera/maw_motion.h"
 #include "extera/maw_video_bg.h"
 
@@ -936,6 +937,7 @@ void PaintWallpaperSlice(
 		return;
 	}
 	if (Maw::VideoBg::Paint(p, widget, rect, blurred)) {
+		Maw::MusicIsland::PaintAmbientBackdropSlice(p, widget, rect, blurred);
 		return;
 	}
 	const auto topLevel = widget->window();
@@ -983,9 +985,11 @@ void PaintWallpaperSlice(
 				Window::Theme::IsNightMode());
 			p.restore();
 		}
+		Maw::MusicIsland::PaintAmbientBackdropSlice(p, widget, rect, blurred);
 		return;
 	}
 	p.fillRect(rect, st::windowBg->c);
+	Maw::MusicIsland::PaintAmbientBackdropSlice(p, widget, rect, blurred);
 }
 
 void PaintGlassPanel(

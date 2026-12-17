@@ -5765,6 +5765,28 @@ void BuildOther(SectionBuilder &builder) {
 	AddAbout(
 		builder,
 		rpl::single(u"Мониторинг нагрузки CPU/RAM, список самых тяжёлых эффектов и профили производительности для слабых ПК."_q));
+	builder.card([&] {
+		AddToggle(
+			builder,
+			u"maw_music_island"_q,
+			rpl::single(u"Музыкальный остров"_q),
+			{
+				u"music"_q,
+				u"island"_q,
+				u"lyrics"_q,
+				u"player"_q,
+				u"музыка"_q,
+				u"остров"_q,
+				u"плеер"_q,
+				u"текст"_q,
+			},
+			nullptr,
+			false,
+			&st::menuIconSoundSelect);
+	});
+	AddAbout(
+		builder,
+		rpl::single(u"Компактный музыкальный остров с анимацией текста песни, прикреплённый к верхней панели чата. Нажмите на него, чтобы открыть полноэкранный плеер с текстом."_q));
 	PartOther0(builder);
 	PartOther1(builder);
 	PartOther2(builder);

@@ -14,6 +14,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QLinearGradient>
 #include "extera/maw_bass_sounds.h"
 #include "extera/maw_quick_chats_bar.h"
+#include "extera/maw_music_island.h"
+#include "extera/extera_config.h"
+#include "styles/style_info.h"
 #include "base/call_delayed.h"
 
 #include "api/api_updates.h"
@@ -378,6 +381,30 @@ MainWidget::MainWidget(
 		_controller);
 	_quickChatsBar->layoutChanged(
 	) | rpl::on_next([=] {
+		updateControlsGeometry();
+	}, lifetime());
+
+	_musicIsland = base::make_unique_q<Maw::MusicIsland::Widget>(
+		this,
+		_controller);
+	_musicIsland->layoutChanged(
+	) | rpl::on_next([=] {
+		updateControlsGeometry();
+	}, lifetime());
+	Extera::Config::Instance().boolChanges(
+		u"maw_music_island"_q
+	) | rpl::on_next([=](bool enabled) {
+		const auto inst = Media::Player::instance();
+		const auto songState = inst->getState(AudioMsgId::Type::Song);
+		const auto songActive = songState.id
+			&& !Media::Player::IsStoppedOrStopping(songState.state);
+		if (enabled) {
+			if (_player && inst->getActiveType() == AudioMsgId::Type::Song) {
+				_player->hide(anim::type::normal);
+			}
+		} else if (songActive) {
+			createPlayer();
+		}
 		updateControlsGeometry();
 	}, lifetime());
 
@@ -1117,7 +1144,13 @@ void MainWidget::handleAudioUpdate(const Media::Player::TrackState &state) {
 			&& item->media()
 			&& item->media()->ttlSeconds();
 		if (!ttlSeconds) {
-			createPlayer();
+			const auto useIsland = (state.id.type() == AudioMsgId::Type::Song)
+				&& Maw::MusicIsland::Enabled();
+			if (!useIsland) {
+				createPlayer();
+			} else if (_player && Media::Player::instance()->getActiveType() == AudioMsgId::Type::Song) {
+				_player->hide(anim::type::normal);
+			}
 		}
 	} else if (state.state == State::StoppedAtStart) {
 		Media::Player::instance()->stopAndClose();
@@ -2812,6 +2845,9 @@ void MainWidget::orderWidgets() {
 	if (_player) {
 		_player->raise();
 	}
+	if (_musicIsland && _musicIsland->isActive()) {
+		_musicIsland->raise();
+	}
 	if (_exportTopBar) {
 		_exportTopBar->raise();
 	}
@@ -2979,6 +3015,9 @@ void MainWidget::hideAll() {
 		_player->setVisible(false);
 		_playerHeight = 0;
 	}
+	if (_musicIsland) {
+		_musicIsland->hide();
+	}
 	if (_callTopBar) {
 		_callTopBar->setVisible(false);
 		_callTopBarHeight = 0;
@@ -3037,6 +3076,10 @@ void MainWidget::showAll() {
 	if (_player) {
 		_player->setVisible(true);
 		_playerHeight = _player->contentHeight();
+	}
+	if (_musicIsland && _musicIsland->isActive()) {
+		_musicIsland->show();
+		_musicIsland->raise();
 	}
 	if (_callTopBar) {
 		_callTopBar->setVisible(true);
@@ -3239,6 +3282,24 @@ void MainWidget::updateControlsGeometry() {
 	if (_quickChatsBar && quickBarHeight > 0) {
 		_quickChatsBar->setGeometry(0, contentHeight, width(), quickBarHeight);
 		_quickChatsBar->raise();
+	}
+	if (_musicIsland) {
+		const auto mainRect = QRect(
+			_history->x(),
+			mainSectionTop,
+			_history->width(),
+			contentHeight - mainSectionTop);
+		const auto hasTopBar = (_mainSection != nullptr)
+			|| (_history->peer() != nullptr);
+		const auto floatingTopBar = style::Md3Enabled() && style::Md3Floating();
+		const auto topBarBottom = hasTopBar
+			? (st::topBarHeight
+				- (floatingTopBar ? st::exdTopBarPlaqueMargins.bottom() : 0))
+			: 0;
+		_musicIsland->updateAnchor(mainRect, topBarBottom);
+		if (_musicIsland->isActive()) {
+			_musicIsland->raise();
+		}
 	}
 	refreshResizeAreas();
 	if (_player) {

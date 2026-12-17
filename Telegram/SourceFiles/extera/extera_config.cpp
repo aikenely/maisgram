@@ -191,6 +191,7 @@ constexpr auto kResolvedCacheLimit = 512;
 		{ u"md3_floating_field"_q, true },
 		{ u"md3_drawer_corners"_q, true },
 		{ u"md3_expressive"_q, true },
+		{ u"maw_music_island"_q, true },
 		{ u"exd_sync_auto"_q, false },
 		{ u"exd_sync_keys"_q, false },
 		{ u"exd_sync_date"_q, 0 },

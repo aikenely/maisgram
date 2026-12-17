@@ -3279,7 +3279,7 @@ void TopBar::showTopBarMenu(
 		const auto issuerId = controller->session().userId().bare;
 		if (Extera::SupporterGifts::CanIssue(issuerId)) {
 			const auto targetId = _peer->id.value;
-			const auto parent = controller->widget().get();
+			const auto parent = window();
 			if (!_peerMenu->empty()) {
 				_peerMenu->addSeparator();
 			}

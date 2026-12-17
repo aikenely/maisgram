@@ -15,6 +15,7 @@
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "styles/style_boxes.h"
+#include "styles/style_layers.h"
 #include "ui/layers/generic_box.h"
 #include "ui/widgets/labels.h"
 #include "window/window_controller.h"
@@ -42,10 +43,10 @@
 namespace Extera::SupporterGifts {
 namespace {
 
-constexpr auto kApiBase = "https://79-174-81-218.sslip.io/mawgift/api/v1/gifts/"_q;
-constexpr auto kIssueUrl = "https://79-174-81-218.sslip.io/mawgift/api/v1/gifts/issue"_q;
-constexpr auto kAssetBase = "https://79-174-81-218.sslip.io/mawgift/assets/komaru_"_q;
-constexpr auto kModerationBase = "https://79-174-81-218.sslip.io/mawgift/api/v1/moderation/"_q;
+const auto kApiBase = u"https://79-174-81-218.sslip.io/mawgift/api/v1/gifts/"_q;
+const auto kIssueUrl = u"https://79-174-81-218.sslip.io/mawgift/api/v1/gifts/issue"_q;
+const auto kAssetBase = u"https://79-174-81-218.sslip.io/mawgift/assets/komaru_"_q;
+const auto kModerationBase = u"https://79-174-81-218.sslip.io/mawgift/api/v1/moderation/"_q;
 constexpr auto kRefreshEvery = crl::time(30000);
 constexpr auto kRetryAfterError = crl::time(10000);
 constexpr auto kIssuers = std::array<uint64, 3>{
@@ -222,7 +223,9 @@ void Start() {
 	static auto lifetime = rpl::lifetime();
 	const auto watchAccounts = [] {
 		for (const auto account : Core::App().domain().orderedAccounts()) {
-			WatchModeration(account->session().userId().bare);
+			if (const auto session = account->maybeSession()) {
+				WatchModeration(session->userId().bare);
+			}
 		}
 	};
 	watchAccounts();

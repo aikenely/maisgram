@@ -270,7 +270,7 @@ void ShowIssueSupporterGiftDialog(
 	auto dialog = QDialog(parent);
 	dialog.setWindowTitle(u"Подарок поддержки MawGram"_q);
 	dialog.setMinimumWidth(420);
-	auto layout = QVBoxLayout(&dialog);
+	auto layout = new QVBoxLayout(&dialog);
 	layout->setSpacing(10);
 	layout->addWidget(new QLabel(u"Telegram ID получателя:"_q, &dialog));
 	auto recipient = new QLineEdit(

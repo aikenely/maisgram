@@ -25,6 +25,10 @@ namespace Maw::QuickChatsBar {
 class Widget;
 } // namespace Maw::QuickChatsBar
 
+namespace Maw::MusicIsland {
+class Widget;
+} // namespace Maw::MusicIsland
+
 namespace ChatHelpers {
 struct FileChosen;
 } // namespace ChatHelpers
@@ -393,6 +397,7 @@ private:
 
 	base::unique_qptr<Window::HistoryHider> _hider;
 	base::unique_qptr<Maw::QuickChatsBar::Widget> _quickChatsBar;
+	base::unique_qptr<Maw::MusicIsland::Widget> _musicIsland;
 	std::vector<std::unique_ptr<StackItem>> _stack;
 
 	int _playerHeight = 0;

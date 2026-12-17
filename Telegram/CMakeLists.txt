@@ -2012,6 +2012,8 @@ PRIVATE
     extera/maw_optimization.h
     extera/maw_quick_chats_bar.cpp
     extera/maw_quick_chats_bar.h
+    extera/maw_music_island.cpp
+    extera/maw_music_island.h
     extera/maw_litegram.cpp
     extera/maw_litegram.h
     extera/maw_side_rail.cpp
