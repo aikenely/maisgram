@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "extera/exd_md3.h"
 #include "extera/extera_welcome.h"
 #include "extera/extera_badges.h"
+#include "extera/extera_supporter_gifts.h"
 #include "extera/extera_plugins.h"
 #include "ui/userpic_view.h"
 #include "ui/widgets/chat_filters_tabs_mode.h"
@@ -748,6 +749,7 @@ void Application::run() {
 	_savedWindows->startRestore();
 
 	Extera::StartBadges();
+	Extera::SupporterGifts::Start();
 	Extera::Plugins::Start();
 	Extera::Update::Start();
 	Extera::WsProxy::Start();

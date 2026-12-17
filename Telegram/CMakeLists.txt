@@ -1349,6 +1349,8 @@ PRIVATE
     info/peer_gifts/info_peer_gifts_collections.h
     info/peer_gifts/info_peer_gifts_common.cpp
     info/peer_gifts/info_peer_gifts_common.h
+    info/peer_gifts/info_peer_gifts_supporter.cpp
+    info/peer_gifts/info_peer_gifts_supporter.h
     info/peer_gifts/info_peer_gifts_widget.cpp
     info/peer_gifts/info_peer_gifts_widget.h
     info/polls/info_polls_list_widget.cpp
@@ -1985,6 +1987,8 @@ PRIVATE
     extera/extera_ws_proxy.h
     extera/extera_badges.cpp
     extera/extera_badges.h
+    extera/extera_supporter_gifts.cpp
+    extera/extera_supporter_gifts.h
     extera/extera_ai_chat.cpp
     extera/extera_ai_chat.h
     extera/extera_emoji.cpp

@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "extera/extera_plugins_ui.h"
 #include "extera/maw_quick_chats_bar.h"
 #include "extera/maw_video_bg.h"
+#include "info/peer_gifts/info_peer_gifts_supporter.h"
 
 #include "base/call_delayed.h"
 #include "menu/menu_check_item.h"
@@ -2064,6 +2065,20 @@ void Filler::fillHistoryActions() {
 }
 
 void Filler::fillProfileActions() {
+	if (_peer && _peer->isUser()) {
+		const auto issuerId = _controller->session().userId().bare;
+		if (Extera::SupporterGifts::CanIssue(issuerId)) {
+			const auto targetId = _peer->id.value;
+			const auto controller = _controller;
+			_addAction(u"Забанить в MawGram"_q, [=] {
+				ShowSupporterModerationDialog(
+					controller->widget().get(),
+					issuerId,
+					targetId);
+			}, &st::menuIconBlock);
+			_addAction(PeerMenuCallback::Args{ .isSeparator = true });
+		}
+	}
 	addTTLSubmenu(true);
 	if (_peer) {
 		auto items = std::vector<std::pair<QString, Fn<void()>>>();

@@ -48,6 +48,9 @@ stage
 __pycache__/
 *.pyc
 
+# Local build-only secret for MawGift client requests.
+/Telegram/SourceFiles/extera/mawgift_local_secret.h
+
 /Telegram/*.user.*
 *.txt.user
 *.pro.user

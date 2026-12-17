@@ -22,6 +22,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "info/peer_gifts/info_peer_gifts_collections.h"
 #include "info/peer_gifts/info_peer_gifts_common.h"
+#include "info/peer_gifts/info_peer_gifts_supporter.h"
+#include "extera/extera_supporter_gifts.h"
 #include "info/info_controller.h"
 #include "info/info_memento.h"
 #include "ui/boxes/confirm_box.h"
@@ -225,6 +227,9 @@ private:
 	void showMenuForCollection(int id);
 	void refreshAbout();
 	void refreshCollectionsTabs();
+	void updateSupporterGiftVisibility();
+	[[nodiscard]] int supporterGiftExtraHeight() const;
+	[[nodiscard]] int giftGridTop() const;
 
 	void updateSelected();
 	int giftFromGlobalPos(const QPoint &p) const;
@@ -262,6 +267,8 @@ private:
 	Delegate _delegate;
 	std::unique_ptr<Ui::SubTabs> _collectionsTabs;
 	std::unique_ptr<Ui::RpWidget> _about;
+	std::unique_ptr<SupporterGiftCard> _supporterGift;
+	std::unique_ptr<SupporterIssueButton> _supporterIssue;
 	rpl::event_stream<> _scrollToTop;
 	rpl::variable<bool> _collectionEmpty;
 	bool _pendingCollectionReorder = false;
@@ -359,6 +366,28 @@ InnerWidget::InnerWidget(
 , _scrollAnimation([=] { updateScrollCallback(); }) {
 	_singleMin = _delegate.buttonSize();
 
+	if (_peer->isUser() && !_addingToCollectionId) {
+		_supporterGift = std::make_unique<SupporterGiftCard>(this);
+		_supporterGift->hide();
+		if (_peer->isSelf() && Extera::SupporterGifts::CanIssue(
+				_window->session().userId().bare)) {
+			_supporterIssue = std::make_unique<SupporterIssueButton>(this);
+			_supporterIssue->hide();
+			const auto raw = _supporterIssue.get();
+			raw->clicks() | rpl::on_next([=](Qt::MouseButton) {
+				ShowIssueSupporterGiftDialog(this, _window->session().userId().bare);
+			}, raw->lifetime());
+		}
+		updateSupporterGiftVisibility();
+		Extera::SupporterGifts::Changes(
+		) | rpl::on_next([=] {
+			updateSupporterGiftVisibility();
+			refreshButtons();
+			refreshAbout();
+		}, lifetime());
+		Extera::SupporterGifts::Refresh(_peer->id.value);
+	}
+
 	if (peer->canManageGifts()) {
 		subscribeToUpdates();
 	}
@@ -417,6 +446,7 @@ void InnerWidget::switchTo(int collectionId) {
 	_api.request(base::take(_loadMoreRequestId)).cancel();
 	_entries = entries;
 	_list = &_entries->list;
+	updateSupporterGiftVisibility();
 	refreshButtons();
 	refreshAbout();
 	loadMore();
@@ -798,6 +828,54 @@ void InnerWidget::refreshButtons() {
 	validateButtons();
 }
 
+void InnerWidget::updateSupporterGiftVisibility() {
+	if (!_supporterGift) {
+		return;
+	}
+	const auto visible = _peer->isUser()
+		&& !_addingToCollectionId
+		&& !_descriptor.current().collectionId;
+	const auto gift = visible
+		? Extera::SupporterGifts::ForUser(_peer->id.value)
+		: Extera::SupporterGifts::Gift();
+	if (gift) {
+		_supporterGift->setGift(gift);
+		_supporterGift->show();
+	} else {
+		_supporterGift->hide();
+	}
+	if (_supporterIssue) {
+		const auto canIssue = _peer->isSelf()
+			&& !_addingToCollectionId
+			&& !_descriptor.current().collectionId
+			&& Extera::SupporterGifts::CanIssue(_window->session().userId().bare);
+		if (canIssue) {
+			_supporterIssue->show();
+		} else {
+			_supporterIssue->hide();
+		}
+	}
+}
+
+int InnerWidget::supporterGiftExtraHeight() const {
+	auto result = 0;
+	if (_supporterIssue && !_supporterIssue->isHidden()) {
+		result += _supporterIssue->height() + 10;
+	}
+	if (_supporterGift && !_supporterGift->isHidden()) {
+		result += _supporterGift->height() + st::giftBoxPadding.bottom();
+	}
+	return result;
+}
+
+int InnerWidget::giftGridTop() const {
+	const auto padding = st::giftBoxPadding;
+	const auto base = (_collectionsTabs && !_collectionsTabs->isHidden())
+		? (padding.top() + _collectionsTabs->height() + padding.top())
+		: padding.bottom();
+	return base + supporterGiftExtraHeight();
+}
+
 std::unique_ptr<GiftButton> InnerWidget::createGiftButton() {
 	auto button = std::make_unique<GiftButton>(this, &_delegate);
 	const auto raw = button.get();
@@ -833,9 +911,7 @@ void InnerWidget::validateButtons() {
 		return;
 	}
 	const auto padding = st::giftBoxPadding;
-	const auto vskip = (_collectionsTabs && !_collectionsTabs->isHidden())
-		? (padding.top() + _collectionsTabs->height() + padding.top())
-		: padding.bottom();
+	const auto vskip = giftGridTop();
 	const auto row = _single.height() + st::giftBoxGiftSkip.y();
 	const auto totalRows = (int(_list->size()) + _perRow - 1) / _perRow;
 	const auto fromRow = std::clamp(
@@ -1374,6 +1450,13 @@ void InnerWidget::refreshAbout() {
 		about->show();
 		_about = std::move(about);
 		resizeToWidth(width());
+	} else if (_list->empty()
+		&& ((_supporterGift && !_supporterGift->isHidden())
+			|| (_supporterIssue && !_supporterIssue->isHidden()))) {
+		if (_about) {
+			_about = nullptr;
+			resizeToWidth(width());
+		}
 	} else if ((!collectionId && _peer->isSelf())
 		|| (!collectionId && !_peer->canManageGifts())
 		|| maybeEmpty) {
@@ -1767,6 +1850,27 @@ int InnerWidget::resizeGetHeight(int width) {
 		result += _collectionsTabs->height();
 	} else {
 		result += padding.bottom();
+	}
+	if (_supporterIssue && !_supporterIssue->isHidden()) {
+		const auto buttonWidth = std::min(
+			std::max(0, width - padding.left() - padding.right()),
+			420);
+		const auto buttonLeft = (width - buttonWidth) / 2;
+		_supporterIssue->setGeometry(
+			buttonLeft,
+			result,
+			buttonWidth,
+			_supporterIssue->height());
+		result += _supporterIssue->height() + 10;
+	}
+	if (_supporterGift && !_supporterGift->isHidden()) {
+		const auto cardWidth = std::max(0, width - padding.left() - padding.right());
+		_supporterGift->setGeometry(QRect(
+			padding.left(),
+			result,
+			cardWidth,
+			_supporterGift->height()));
+		result += _supporterGift->height() + padding.bottom();
 	}
 
 	const auto singlew = std::min(
@@ -2286,9 +2390,7 @@ int InnerWidget::giftFromGlobalPos(const QPoint &p) const {
 		return -1;
 	}
 	const auto padding = st::giftBoxPadding;
-	const auto vskip = (_collectionsTabs && !_collectionsTabs->isHidden())
-		? (padding.top() + _collectionsTabs->height() + padding.top())
-		: padding.bottom();
+	const auto vskip = giftGridTop();
 	const auto row = (l.y() >= vskip)
 		? ((l.y() - vskip) / (_single.height() + st::giftBoxGiftSkip.y()))
 		: -1;
@@ -2311,9 +2413,7 @@ QPoint InnerWidget::posFromIndex(int index) const {
 		return {};
 	}
 	const auto padding = st::giftBoxPadding;
-	const auto vskip = (_collectionsTabs && !_collectionsTabs->isHidden())
-		? (padding.top() + _collectionsTabs->height() + padding.top())
-		: padding.bottom();
+	const auto vskip = giftGridTop();
 	const auto available = width() - padding.left() - padding.right();
 	const auto skipw = st::giftBoxGiftSkip.x();
 	const auto skiph = st::giftBoxGiftSkip.y();

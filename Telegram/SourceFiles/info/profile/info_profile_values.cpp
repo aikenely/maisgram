@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "extera/extera_plugins.h"
 #include "extera/extera_config.h"
 #include "extera/extera_streamer.h"
+#include "extera/extera_supporter_gifts.h"
 
 #include "api/api_chat_participants.h"
 #include "apiwrap.h"
@@ -728,12 +729,39 @@ rpl::producer<int> SavedSublistCountValue(
 }
 
 rpl::producer<int> PeerGiftsCountValue(not_null<PeerData*> peer) {
-	return peer->session().changes().peerFlagsValue(
+	auto server = peer->session().changes().peerFlagsValue(
 		peer,
 		UpdateFlag::PeerGifts
 	) | rpl::map([=] {
 		return peer->peerGiftsCount();
 	});
+	const auto localCount = [=] {
+		if (!peer->isUser()) {
+			return 0;
+		}
+		const auto userId = peer->id.value;
+		return (Extera::SupporterGifts::ForUser(userId)
+			|| (peer->isSelf()
+				&& Extera::SupporterGifts::CanIssue(
+					peer->session().userId().bare)))
+			? 1
+			: 0;
+	};
+	auto local = rpl::single(localCount()) | rpl::then(
+		Extera::SupporterGifts::Changes()
+		| rpl::map([=] {
+			return localCount();
+		}));
+	auto result = rpl::combine(
+		std::move(server),
+		std::move(local)
+	) | rpl::map([](int serverCount, int localCount) {
+		return serverCount + localCount;
+	});
+	if (peer->isUser()) {
+		Extera::SupporterGifts::Refresh(peer->id.value);
+	}
+	return result;
 }
 
 rpl::producer<bool> CanAddMemberValue(not_null<PeerData*> peer) {
