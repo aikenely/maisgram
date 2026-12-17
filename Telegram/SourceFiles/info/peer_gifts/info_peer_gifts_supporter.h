@@ -23,11 +23,6 @@ private:
 
 namespace Info::PeerGifts {
 
-void ShowIssueSupporterGiftDialog(
-	QWidget *parent,
-	uint64 issuerId,
-	uint64 targetUserId = 0);
-
 void ShowSupporterModerationDialog(
 	QWidget *parent,
 	uint64 issuerId,

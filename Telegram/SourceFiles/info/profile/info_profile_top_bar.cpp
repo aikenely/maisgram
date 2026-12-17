@@ -120,6 +120,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QDesktopServices>
+#include <QtCore/QUrl>
 
 namespace Info::Profile {
 namespace {
@@ -3283,11 +3285,9 @@ void TopBar::showTopBarMenu(
 			if (!_peerMenu->empty()) {
 				_peerMenu->addSeparator();
 			}
-			_peerMenu->addAction(u"Выдать подарок Комару"_q, [=] {
-				Info::PeerGifts::ShowIssueSupporterGiftDialog(
-					parent,
-					issuerId,
-					targetId);
+			_peerMenu->addAction(u"Выдать подарок Комару"_q, [] {
+				QDesktopServices::openUrl(QUrl(
+					u"https://79-174-81-218.sslip.io/mawgift/"_q));
 			}, &st::menuIconGiftPremium);
 			_peerMenu->addAction(u"Забанить в MawGram"_q, [=] {
 				Info::PeerGifts::ShowSupporterModerationDialog(
