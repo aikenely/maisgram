@@ -197,10 +197,19 @@ void RegisterMd3eTarget(const QWidget *widget) {
 	const auto refresh = (screen && screen->refreshRate() > 1.)
 		? screen->refreshRate()
 		: 60.;
-	const auto refreshCap = std::clamp(int(std::floor(refresh)), 30, 120);
+	const auto refreshCap = std::clamp(int(std::floor(refresh)), 30, 240);
 	const auto capped = std::min(fps, refreshCap);
-	return std::max(8, int(std::ceil(1000. / capped)));
+	// Floor the interval so a 60 Hz display gets a 16 ms cadence instead of
+	// 17 ms (which slowly beats against the 16.67 ms vsync and causes visible
+	// skipped frames). 120/144 Hz users get the correspondingly finer cadence.
+	return std::max(4, int(1000. / capped));
 }
+
+[[nodiscard]] int MotionTickMs() {
+	return AnimationTickMs(std::clamp(Extera::Int(u"maw_anim_fps"_q), 30, 240));
+}
+
+void SyncSpinTimer();
 
 void SyncMd3eWallpaperTimer() {
 	static base::Timer bgTimer([] {
@@ -237,8 +246,14 @@ void SyncMd3eWallpaperTimer() {
 		&& Extera::Md3::Expressive()
 		&& AnimIntensity() > 0
 		&& !Extera::Bool(u"maw_opt_static_md3e"_q);
-	if (need && !bgTimer.isActive()) {
-		bgTimer.callEach(50);
+	static auto bgTick = 0;
+	const auto tick = MotionTickMs();
+	if (need && (!bgTimer.isActive() || bgTick != tick)) {
+		if (bgTimer.isActive()) {
+			bgTimer.cancel();
+		}
+		bgTick = tick;
+		bgTimer.callEach(tick);
 	} else if (!need && bgTimer.isActive()) {
 		bgTimer.cancel();
 	}
@@ -397,8 +412,14 @@ void SyncSpinTimer() {
 		}
 	}
 	const auto need = AvatarRotate() && AvatarShape() > 0;
-	if (need && !spinTimer.isActive()) {
-		spinTimer.callEach(50);
+	static auto spinTick = 0;
+	const auto tick = MotionTickMs();
+	if (need && (!spinTimer.isActive() || spinTick != tick)) {
+		if (spinTimer.isActive()) {
+			spinTimer.cancel();
+		}
+		spinTick = tick;
+		spinTimer.callEach(tick);
 	} else if (!need && spinTimer.isActive()) {
 		spinTimer.cancel();
 	}
@@ -617,6 +638,7 @@ void SyncMd3Palette() {
 	style::SetMd3Accent(AccentColor());
 	style::SetMd3ExpressiveSurface(Md3ExpressiveMode());
 	SyncMd3eWallpaperTimer();
+	SyncSpinTimer();
 	if (const auto app = QCoreApplication::instance()) {
 		const auto fps = std::clamp(Extera::Int(u"maw_anim_fps"_q), 30, 240);
 		app->setProperty("maw_anim_tick_ms", AnimationTickMs(fps));

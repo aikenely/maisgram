@@ -290,7 +290,7 @@ constexpr auto kResolvedCacheLimit = 512;
 		{ u"maw_avatar_shape"_q, 1 },
 		{ u"maw_onboarding_done"_q, false },
 		{ u"maw_live_wallpaper"_q, 0 },
-		{ u"maw_anim_fps"_q, 60 },
+		{ u"maw_anim_fps"_q, 144 },
 		{ u"maw_motion_blur"_q, true },
 		{ u"maw_avatar_rotate"_q, false },
 		{ u"maw_bass_sounds"_q, false },

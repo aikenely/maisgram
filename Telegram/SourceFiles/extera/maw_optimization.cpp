@@ -473,7 +473,7 @@ void ApplyProfile(int profileIndex) {
 		cfg.setBool(u"maw_opt_aggressive_gc"_q, false);
 		cfg.setBool(u"maw_anim_enabled"_q, true);
 		cfg.setInt(u"maw_anim_intensity"_q, 2);
-		cfg.setInt(u"maw_anim_fps"_q, 60);
+		cfg.setInt(u"maw_anim_fps"_q, 144);
 		cfg.setBool(u"maw_anim_hover"_q, true);
 		cfg.setBool(u"maw_anim_messages"_q, true);
 		cfg.setBool(u"maw_typing_anim"_q, true);
@@ -490,7 +490,7 @@ void ApplyProfile(int profileIndex) {
 		cfg.setInt(u"maw_glass_blur"_q, 16);
 		cfg.setBool(u"maw_anim_enabled"_q, true);
 		cfg.setInt(u"maw_anim_intensity"_q, 1);
-		cfg.setInt(u"maw_anim_fps"_q, 60);
+		cfg.setInt(u"maw_anim_fps"_q, 120);
 		cfg.setBool(u"maw_anim_hover"_q, true);
 		cfg.setBool(u"maw_anim_messages"_q, true);
 		cfg.setBool(u"maw_typing_anim"_q, true);

@@ -1352,6 +1352,9 @@ void InnerWidget::setExdHoverTarget(Row *row) {
 		? currentRect
 		: _exdHoverTargetRect;
 	_exdHoverStartOpacity = (currentOpacity > 0.001) ? currentOpacity : 0.;
+	const auto hoverBaseDuration = std::max<int>(
+		st::exdDialogsHoverDuration,
+		240);
 	_exdHoverAnimation.start(
 		[=] {
 			auto rect = _exdHoverStartRect.united(_exdHoverTargetRect);
@@ -1369,7 +1372,7 @@ void InnerWidget::setExdHoverTarget(Row *row) {
 		0.,
 		1.,
 		Maw::Motion::Enabled()
-			? std::max(st::exdDialogsHoverDuration, 210)
+			? Maw::Motion::Duration(hoverBaseDuration)
 			: st::exdDialogsHoverDuration,
 		Maw::Motion::Enabled() ? Maw::Motion::EffectsIn() : anim::easeOutCubic);
 	update();
