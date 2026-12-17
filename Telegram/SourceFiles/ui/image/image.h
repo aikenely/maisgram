@@ -40,35 +40,35 @@ public:
 	// so disk-backed images keep working after a trim.
 	void clearCache();
 
-	[[nodiscard]] const QPixmap &pix(
+	[[nodiscard]] QPixmap pix(
 			QSize size,
 			const Images::PrepareArgs &args = {}) const {
 		return cached(size.width(), size.height(), args, false);
 	}
-	[[nodiscard]] const QPixmap &pix(
+	[[nodiscard]] QPixmap pix(
 			int w,
 			int h,
 			const Images::PrepareArgs &args = {}) const {
 		return cached(w, h, args, false);
 	}
-	[[nodiscard]] const QPixmap &pix(
+	[[nodiscard]] QPixmap pix(
 			int w = 0,
 			const Images::PrepareArgs &args = {}) const {
 		return cached(w, 0, args, false);
 	}
 
-	[[nodiscard]] const QPixmap &pixSingle(
+	[[nodiscard]] QPixmap pixSingle(
 			QSize size,
 			const Images::PrepareArgs &args = {}) const {
 		return cached(size.width(), size.height(), args, true);
 	}
-	[[nodiscard]] const QPixmap &pixSingle(
+	[[nodiscard]] QPixmap pixSingle(
 			int w,
 			int h,
 			const Images::PrepareArgs &args = {}) const {
 		return cached(w, h, args, true);
 	}
-	[[nodiscard]] const QPixmap &pixSingle(
+	[[nodiscard]] QPixmap pixSingle(
 			int w = 0,
 			const Images::PrepareArgs &args = {}) const {
 		return cached(w, 0, args, true);
@@ -101,7 +101,7 @@ private:
 		int w,
 		int h,
 		const Images::PrepareArgs &args) const;
-	[[nodiscard]] const QPixmap &cached(
+	[[nodiscard]] QPixmap cached(
 		int w,
 		int h,
 		const Images::PrepareArgs &args,

@@ -28,6 +28,7 @@
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
 #include <QtCore/QUuid>
+#include <QtGui/QGuiApplication>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
@@ -56,7 +57,7 @@ constexpr auto kIssuers = std::array<uint64, 3>{
 struct State {
 	std::map<uint64, Gift> gifts;
 	std::set<uint64> loading;
-	std::set<uint64> watched;
+	std::map<uint64, crl::time> watched;
 	std::map<uint64, crl::time> lastAttempt;
 	std::map<QString, QImage> artwork;
 	std::set<QString> artworkLoading;
@@ -191,9 +192,11 @@ void EnsureTimer() {
 	state.timer = new QTimer(QCoreApplication::instance());
 	state.timer->setInterval(int(kRefreshEvery));
 	QObject::connect(state.timer, &QTimer::timeout, [] {
-		const auto watched = GetState().watched;
-		for (const auto userId : watched) {
-			Refresh(userId, true);
+		if (QGuiApplication::applicationState() == Qt::ApplicationActive) {
+			const auto watched = GetState().watched;
+			for (const auto &entry : watched) {
+				Refresh(entry.first, true);
+			}
 		}
 		const auto moderationWatched = GetState().moderationWatched;
 		for (const auto userId : moderationWatched) {
@@ -404,9 +407,22 @@ void Refresh(uint64 userId, bool force) {
 		return;
 	}
 	auto &state = GetState();
-	state.watched.insert(userId);
 	EnsureTimer();
 	const auto now = crl::now();
+	if (!force) {
+		auto &watched = state.watched;
+		watched[userId] = now;
+		constexpr auto kMaxWatchedProfiles = 32;
+		while (watched.size() > kMaxWatchedProfiles) {
+			auto oldest = begin(watched);
+			for (auto i = begin(watched); i != end(watched); ++i) {
+				if (i->second < oldest->second) {
+					oldest = i;
+				}
+			}
+			watched.erase(oldest);
+		}
+	}
 	if (state.loading.contains(userId)) {
 		return;
 	}
@@ -449,12 +465,22 @@ void Refresh(uint64 userId, bool force) {
 				parsed = candidate;
 			}
 		}
+		auto changed = false;
 		if (parsed) {
-			state.gifts[userId] = parsed;
+			const auto i = state.gifts.find(userId);
+			if (i == end(state.gifts)
+				|| i->second.number != parsed.number
+				|| i->second.message != parsed.message
+				|| i->second.artKey != parsed.artKey) {
+				state.gifts[userId] = parsed;
+				changed = true;
+			}
 		} else {
-			state.gifts.erase(userId);
+			changed = state.gifts.erase(userId) > 0;
 		}
-		ChangesStream().fire({});
+		if (changed) {
+			ChangesStream().fire({});
+		}
 	});
 }
 

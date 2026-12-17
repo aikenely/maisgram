@@ -97,7 +97,7 @@ void Image::clearCache() {
 	_cacheStamp = 0;
 }
 
-const QPixmap &Image::cached(
+QPixmap Image::cached(
 		int w,
 		int h,
 		const Images::PrepareArgs &args,
