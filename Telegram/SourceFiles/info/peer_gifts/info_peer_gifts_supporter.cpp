@@ -1,12 +1,27 @@
 #include "info/peer_gifts/info_peer_gifts_supporter.h"
 
+#include "crl/crl_time.h"
+#include "data/data_peer.h"
+#include "data/data_peer_id.h"
+#include "data/data_session.h"
+#include "styles/style_boxes.h"
+#include "styles/style_layers.h"
+#include "ui/layers/generic_box.h"
+#include "ui/widgets/labels.h"
+#include "window/window_session_controller.h"
+
+#include <QtCore/QDateTime>
+#include <QtCore/QMargins>
 #include <QtCore/QPointer>
 #include <QtGui/QFontMetricsF>
+#include <QtGui/QGuiApplication>
+#include <QtGui/QHideEvent>
 #include <QtGui/QLinearGradient>
 #include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
 #include <QtGui/QPen>
 #include <QtGui/QRadialGradient>
+#include <QtGui/QShowEvent>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QDialog>
 #include <QtWidgets/QDialogButtonBox>
@@ -23,17 +38,58 @@ namespace Info::PeerGifts {
 namespace {
 
 constexpr auto kCardHeight = 118;
+constexpr auto kModalArtworkSize = 232;
+constexpr auto kShimmerInterval = 40;
+constexpr auto kShimmerPeriod = crl::time(4200);
+
+[[nodiscard]] QString TierKey(const QString &artKey) {
+	return (artKey == u"gold"_q || artKey == u"diamond"_q)
+		? artKey
+		: u"silver"_q;
+}
+
+[[nodiscard]] QString TierName(const QString &tier) {
+	if (tier == u"gold"_q) {
+		return u"Золотой Комару"_q;
+	} else if (tier == u"diamond"_q) {
+		return u"Алмазный Комару"_q;
+	}
+	return u"Серебряный Комару"_q;
+}
+
+[[nodiscard]] QLinearGradient CardGradient(
+		const QRectF &r,
+		const QString &tier) {
+	auto gradient = QLinearGradient(r.topLeft(), r.bottomRight());
+	if (tier == u"gold"_q) {
+		gradient.setColorAt(0., QColor(64, 30, 104));
+		gradient.setColorAt(0.52, QColor(148, 60, 62));
+		gradient.setColorAt(1., QColor(198, 121, 42));
+	} else if (tier == u"diamond"_q) {
+		gradient.setColorAt(0., QColor(32, 28, 94));
+		gradient.setColorAt(0.52, QColor(18, 96, 132));
+		gradient.setColorAt(1., QColor(42, 168, 178));
+	} else {
+		gradient.setColorAt(0., QColor(35, 41, 62));
+		gradient.setColorAt(0.52, QColor(72, 86, 116));
+		gradient.setColorAt(1., QColor(126, 142, 172));
+	}
+	return gradient;
+}
 
 void PaintKomaru(QPainter &p, const QRectF &box, const QString &tier) {
+	const auto scale = std::clamp(box.height() / 62., 0.4, 8.);
 	p.save();
 	p.setPen(Qt::NoPen);
 	p.setBrush(QColor(255, 255, 255, 30));
-	p.setPen(QPen(QColor(255, 255, 255, 48), 1.));
-	p.drawRoundedRect(box, 19., 19.);
+	p.setPen(QPen(QColor(255, 255, 255, 48), 1. * scale));
+	p.drawRoundedRect(box, 19. * scale, 19. * scale);
 	p.setPen(Qt::NoPen);
+	p.translate(box.center().x() - 31. * scale, box.top());
+	p.scale(scale, scale);
 
-	const auto cx = box.center().x();
-	const auto top = box.top();
+	const auto cx = 31.;
+	const auto top = 0.;
 	QColor fur(215, 222, 232);
 	QColor furLight(246, 249, 255);
 	QColor accent(112, 126, 150);
@@ -117,21 +173,147 @@ void PaintKomaru(QPainter &p, const QRectF &box, const QString &tier) {
 	p.restore();
 }
 
+class SupporterGiftArtwork final : public Ui::RpWidget {
+public:
+	SupporterGiftArtwork(QWidget *parent, const QString &tier)
+	: Ui::RpWidget(parent)
+	, _tier(tier) {
+		setFixedSize(kModalArtworkSize, kModalArtworkSize);
+		Extera::SupporterGifts::EnsureArtwork(_tier);
+		Extera::SupporterGifts::Changes(
+		) | rpl::on_next([this] {
+			update();
+		}, lifetime());
+	}
+
+protected:
+	void paintEvent(QPaintEvent *e) override {
+		(void)e;
+		auto p = QPainter(this);
+		p.setRenderHint(QPainter::Antialiasing, true);
+		p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+		const auto r = QRectF(rect()).adjusted(1., 1., -1., -1.);
+		auto shape = QPainterPath();
+		shape.addRoundedRect(r, 30., 30.);
+		p.fillPath(shape, CardGradient(r, _tier));
+
+		p.save();
+		p.setClipPath(shape);
+		auto halo = QRadialGradient(
+			QPointF(r.left() + r.width() * 0.72, r.top() + r.height() * 0.1),
+			r.width() * 0.7);
+		halo.setColorAt(0., QColor(255, 255, 255, 46));
+		halo.setColorAt(1., QColor(255, 255, 255, 0));
+		p.fillRect(r, halo);
+		p.setPen(Qt::NoPen);
+		p.setBrush(QColor(255, 255, 255, 26));
+		p.drawEllipse(QPointF(r.right() - 42., r.top() + 36.), 70., 70.);
+		p.setBrush(QColor(255, 255, 255, 18));
+		p.drawEllipse(QPointF(r.left() + 20., r.bottom() - 16.), 80., 80.);
+		p.restore();
+
+		p.setPen(QPen(QColor(255, 255, 255, 62), 1.2));
+		p.setBrush(Qt::NoBrush);
+		p.drawPath(shape);
+
+		const auto artwork = Extera::SupporterGifts::Artwork(_tier);
+		if (artwork.isNull()) {
+			const auto side = r.width() - 38.;
+			PaintKomaru(p, QRectF(
+				r.center().x() - side / 2.,
+				r.center().y() - side / 2.,
+				side,
+				side), _tier);
+		} else {
+			const auto side = r.width() - 22.;
+			p.drawImage(
+				QRectF(
+					r.center().x() - side / 2.,
+					r.center().y() - side / 2.,
+					side,
+					side),
+				artwork,
+				QRectF(artwork.rect()));
+		}
+	}
+
+private:
+	QString _tier;
+};
+
+[[nodiscard]] QString IssuerLabel(not_null<PeerData*> peer, uint64 issuerId) {
+	if (!issuerId) {
+		return u"неизвестен"_q;
+	}
+	if (const auto issuer = peer->owner().peerLoaded(PeerId(issuerId))) {
+		const auto name = issuer->name().trimmed();
+		const auto username = issuer->username();
+		const auto text = !name.isEmpty()
+			? name
+			: (!username.isEmpty() ? (u"@"_q + username) : QString());
+		if (!text.isEmpty()) {
+			return text + u" (ID "_q + QString::number(issuerId) + u")"_q;
+		}
+	}
+	return u"ID "_q + QString::number(issuerId);
+}
+
+[[nodiscard]] QString PeerLabel(not_null<PeerData*> peer) {
+	const auto name = peer->name().trimmed();
+	const auto id = QString::number(peer->id.value);
+	return name.isEmpty()
+		? (u"ID "_q + id)
+		: (name + u" (ID "_q + id + u")"_q);
+}
+
 } // namespace
 
 SupporterGiftCard::SupporterGiftCard(QWidget *parent)
-: Ui::RpWidget(parent) {
+: Ui::AbstractButton(parent) {
 	setFixedHeight(kCardHeight);
-	setAttribute(Qt::WA_TransparentForMouseEvents, true);
+	_shimmerTimer.setInterval(kShimmerInterval);
+	QObject::connect(&_shimmerTimer, &QTimer::timeout, this, [this] {
+		if (!_gift) {
+			_shimmerTimer.stop();
+			return;
+		}
+		if (QGuiApplication::applicationState() == Qt::ApplicationActive) {
+			update();
+		}
+	});
 }
 
 void SupporterGiftCard::setGift(const Extera::SupporterGifts::Gift &gift) {
 	_gift = gift;
-	const auto tier = (_gift.artKey == u"gold"_q || _gift.artKey == u"diamond"_q)
-		? _gift.artKey
-		: u"silver"_q;
-	Extera::SupporterGifts::EnsureArtwork(tier);
+	if (_gift) {
+		Extera::SupporterGifts::EnsureArtwork(TierKey(_gift.artKey));
+		if (isVisible() && !_shimmerTimer.isActive()) {
+			_shimmerStarted = crl::now();
+			_shimmerTimer.start();
+		}
+	} else {
+		_shimmerTimer.stop();
+		_shimmerStarted = 0;
+	}
 	update();
+}
+
+void SupporterGiftCard::showEvent(QShowEvent *e) {
+	Ui::AbstractButton::showEvent(e);
+	if (_gift) {
+		if (!_shimmerStarted) {
+			_shimmerStarted = crl::now();
+		}
+		if (!_shimmerTimer.isActive()) {
+			_shimmerTimer.start();
+		}
+	}
+}
+
+void SupporterGiftCard::hideEvent(QHideEvent *e) {
+	_shimmerTimer.stop();
+	_shimmerStarted = 0;
+	Ui::AbstractButton::hideEvent(e);
 }
 
 void SupporterGiftCard::paintEvent(QPaintEvent *e) {
@@ -148,28 +330,25 @@ void SupporterGiftCard::paintEvent(QPaintEvent *e) {
 	auto shape = QPainterPath();
 	shape.addRoundedRect(r, 22., 22.);
 
-	const auto tier = (_gift.artKey == u"gold"_q || _gift.artKey == u"diamond"_q)
-		? _gift.artKey
-		: u"silver"_q;
-	auto gradient = QLinearGradient(r.topLeft(), r.bottomRight());
-	if (tier == u"gold"_q) {
-		gradient.setColorAt(0., QColor(74, 35, 116));
-		gradient.setColorAt(0.52, QColor(177, 73, 73));
-		gradient.setColorAt(1., QColor(235, 159, 74));
-	} else if (tier == u"diamond"_q) {
-		gradient.setColorAt(0., QColor(44, 38, 115));
-		gradient.setColorAt(0.52, QColor(20, 123, 166));
-		gradient.setColorAt(1., QColor(122, 239, 235));
-	} else {
-		gradient.setColorAt(0., QColor(46, 51, 72));
-		gradient.setColorAt(0.52, QColor(91, 107, 134));
-		gradient.setColorAt(1., QColor(192, 202, 219));
-	}
-	p.fillPath(shape, gradient);
+	const auto tier = TierKey(_gift.artKey);
+	const auto elapsed = _shimmerStarted
+		? std::max(crl::now() - _shimmerStarted, crl::time(0))
+		: crl::time(0);
+	const auto phase = double(elapsed % kShimmerPeriod)
+		/ double(kShimmerPeriod);
+
+	p.fillPath(shape, CardGradient(r, tier));
+
+	const auto icon = QRectF(r.left() + 17., r.center().y() - 31., 62., 62.);
+	const auto textLeft = icon.right() + 15.;
+	const auto pillWidth = 68.;
+	const auto textRight = r.right() - 18. - pillWidth - 10.;
 
 	p.save();
 	p.setClipPath(shape);
-	auto halo = QRadialGradient(QPointF(r.left() + r.width() * 0.72, r.top() + r.height() * 0.1), r.width() * 0.7);
+	auto halo = QRadialGradient(
+		QPointF(r.left() + r.width() * 0.72, r.top() + r.height() * 0.1),
+		r.width() * 0.7);
 	halo.setColorAt(0., QColor(255, 255, 255, 46));
 	halo.setColorAt(1., QColor(255, 255, 255, 0));
 	p.fillRect(r, halo);
@@ -178,20 +357,56 @@ void SupporterGiftCard::paintEvent(QPaintEvent *e) {
 	p.drawEllipse(QPointF(r.right() - 54., r.top() + 22.), 56., 56.);
 	p.setBrush(QColor(255, 255, 255, 22));
 	p.drawEllipse(QPointF(r.right() - 6., r.bottom() + 2.), 78., 78.);
+
+	// Keep the text side dark enough for white labels on every tier, in
+	// both light and dark themes and independent of the accent color.
+	auto scrim = QLinearGradient(textLeft - 18., 0., r.right(), 0.);
+	scrim.setColorAt(0., QColor(7, 9, 20, 0));
+	scrim.setColorAt(0.28, QColor(7, 9, 20, 118));
+	scrim.setColorAt(0.7, QColor(7, 9, 20, 156));
+	scrim.setColorAt(1., QColor(7, 9, 20, 168));
+	p.fillRect(
+		QRectF(textLeft - 18., r.top(), r.right() - textLeft + 18., r.height()),
+		scrim);
+
+	// Slow iridescent glint under the text, clipped to the card.
+	const auto band = std::max(110., r.width() * 0.46);
+	const auto fromX = r.left() - band + (r.width() + 2. * band) * phase;
+	auto glint = QLinearGradient(fromX, r.top(), fromX + band, r.bottom());
+	glint.setColorAt(0., QColor(255, 255, 255, 0));
+	glint.setColorAt(0.28, QColor(255, 207, 140, 22));
+	glint.setColorAt(0.5, QColor(255, 255, 255, 58));
+	glint.setColorAt(0.72, QColor(150, 224, 255, 24));
+	glint.setColorAt(1., QColor(255, 255, 255, 0));
+	p.fillRect(r, glint);
+
+	auto starIndex = 0;
 	for (const auto &star : {
 			std::pair<float, float>{0.52f, 0.19f},
 			std::pair<float, float>{0.61f, 0.76f},
 			std::pair<float, float>{0.84f, 0.31f} }) {
-		p.setBrush(QColor(255, 255, 255, 100));
-		p.drawEllipse(QPointF(r.left() + r.width() * star.first, r.top() + r.height() * star.second), 1.8, 1.8);
+		const auto twinkle = 0.55
+			+ 0.45 * std::sin(phase * 6.2831853 + starIndex * 2.1);
+		p.setBrush(QColor(255, 255, 255, int(55 + 80 * twinkle)));
+		p.drawEllipse(
+			QPointF(
+				r.left() + r.width() * star.first,
+				r.top() + r.height() * star.second),
+			1.8,
+			1.8);
+		++starIndex;
+	}
+	if (isOver() || isDown()) {
+		p.setPen(Qt::NoPen);
+		p.setBrush(QColor(255, 255, 255, isDown() ? 22 : 14));
+		p.drawPath(shape);
 	}
 	p.restore();
 
-	p.setPen(QPen(QColor(255, 255, 255, 55), 1.2));
+	p.setPen(QPen(QColor(255, 255, 255, isOver() ? 96 : 58), 1.2));
 	p.setBrush(Qt::NoBrush);
 	p.drawPath(shape);
 
-	const auto icon = QRectF(r.left() + 17., r.center().y() - 31., 62., 62.);
 	const auto artwork = Extera::SupporterGifts::Artwork(tier);
 	if (artwork.isNull()) {
 		// The vector is shown only while the server-hosted PNG is loading.
@@ -204,63 +419,150 @@ void SupporterGiftCard::paintEvent(QPaintEvent *e) {
 		p.drawImage(icon.adjusted(3., 3., -3., -3.), artwork);
 	}
 
-	const auto textLeft = icon.right() + 15.;
-	const auto pillWidth = 68.;
-	const auto textRight = r.right() - 18. - pillWidth - 10.;
 	auto font = p.font();
 	font.setFamily(u"Segoe UI"_q);
-	font.setPixelSize(10);
+	font.setPixelSize(11);
 	font.setWeight(QFont::DemiBold);
-	font.setLetterSpacing(QFont::AbsoluteSpacing, 1.25);
+	font.setLetterSpacing(QFont::AbsoluteSpacing, 1.15);
 	p.setFont(font);
-	p.setPen(QColor(255, 255, 255, 188));
-	p.drawText(QRectF(textLeft, r.top() + 15., std::max(10., textRight - textLeft), 15.),
-		Qt::AlignLeft | Qt::AlignVCenter, u"MAWGRAM SUPPORTER GIFT"_q);
+	p.setPen(QColor(255, 255, 255, 232));
+	const auto capsWidth = std::max(10., textRight - textLeft);
+	const auto caps = QFontMetricsF(font).elidedText(
+		u"MAWGRAM SUPPORTER GIFT"_q,
+		Qt::ElideRight,
+		capsWidth);
+	p.drawText(
+		QRectF(textLeft, r.top() + 12., capsWidth, 17.),
+		Qt::AlignLeft | Qt::AlignVCenter,
+		caps);
 
 	font = p.font();
 	font.setPixelSize(21);
 	font.setLetterSpacing(QFont::AbsoluteSpacing, 0.);
 	font.setWeight(QFont::DemiBold);
 	p.setFont(font);
-	p.setPen(Qt::white);
+	const auto titleWidth = std::max(10., textRight - textLeft);
 	const auto title = QFontMetricsF(font).elidedText(
-		u"MawGram Supporter Gift"_q, Qt::ElideRight, std::max(10., textRight - textLeft));
-	p.drawText(QRectF(textLeft, r.top() + 35., std::max(10., textRight - textLeft), 30.),
-		Qt::AlignLeft | Qt::AlignVCenter, title);
+		u"MawGram Supporter Gift"_q,
+		Qt::ElideRight,
+		titleWidth);
+	const auto titleRect = QRectF(
+		textLeft,
+		r.top() + 33.,
+		titleWidth,
+		32.);
+	p.setPen(QColor(0, 0, 0, 96));
+	p.drawText(
+		titleRect.translated(0., 1.),
+		Qt::AlignLeft | Qt::AlignVCenter,
+		title);
+	p.setPen(Qt::white);
+	p.drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter, title);
 
 	font = p.font();
-	font.setPixelSize(12);
+	font.setPixelSize(13);
 	font.setWeight(QFont::Normal);
 	p.setFont(font);
-	p.setPen(QColor(255, 255, 255, 205));
-	const auto note = _gift.message.isEmpty()
+	p.setPen(QColor(255, 255, 255, 236));
+	auto note = _gift.message.isEmpty()
 		? u"Котик Комару • подарок от команды MawGram"_q
 		: _gift.message;
+	note.replace(u'\n', u' ').replace(u'\r', u' ');
+	const auto noteWidth = std::max(10., r.right() - 18. - textLeft);
 	const auto elidedNote = QFontMetricsF(font).elidedText(
-		note, Qt::ElideRight, std::max(10., r.right() - 18. - textLeft));
-	p.drawText(QRectF(textLeft, r.top() + 71., std::max(10., r.right() - 18. - textLeft), 22.),
-		Qt::AlignLeft | Qt::AlignVCenter, elidedNote);
+		note,
+		Qt::ElideRight,
+		noteWidth);
+	p.drawText(
+		QRectF(textLeft, r.top() + 71., noteWidth, 22.),
+		Qt::AlignLeft | Qt::AlignVCenter,
+		elidedNote);
 
-	// Right-side number pill.
-	const auto pill = QRectF(r.right() - 18. - pillWidth, r.top() + 26., pillWidth, 33.);
-	p.setPen(QPen(QColor(255, 241, 198), 1.2));
-	p.setBrush(QColor(255, 255, 255, 34));
+	const auto pill = QRectF(
+		r.right() - 18. - pillWidth,
+		r.top() + 26.,
+		pillWidth,
+		33.);
+	p.setPen(QPen(QColor(255, 235, 190, 204), 1.2));
+	p.setBrush(QColor(8, 10, 22, 168));
 	p.drawRoundedRect(pill, 16.5, 16.5);
 	font = p.font();
 	font.setPixelSize(16);
 	font.setWeight(QFont::DemiBold);
 	p.setFont(font);
-	p.setPen(QColor(255, 248, 221));
-	p.drawText(pill, Qt::AlignCenter, u"#"_q + QString::number(_gift.number).rightJustified(4, u'0'));
+	p.setPen(QColor(255, 248, 224));
+	p.drawText(
+		pill,
+		Qt::AlignCenter,
+		u"#"_q + QString::number(_gift.number).rightJustified(4, u'0'));
 
-	// Small caption under number.
 	font = p.font();
-	font.setPixelSize(9);
+	font.setPixelSize(10);
 	font.setWeight(QFont::DemiBold);
 	font.setLetterSpacing(QFont::AbsoluteSpacing, 1.0);
 	p.setFont(font);
-	p.setPen(QColor(255, 255, 255, 170));
-	p.drawText(QRectF(pill.left(), r.top() + 72., pill.width(), 16.), Qt::AlignCenter, tier.toUpper());
+	p.setPen(QColor(255, 255, 255, 222));
+	p.drawText(
+		QRectF(pill.left(), r.top() + 70., pill.width(), 16.),
+		Qt::AlignCenter,
+		tier.toUpper());
+}
+
+void ShowSupporterGiftBox(
+		not_null<Window::SessionController*> controller,
+		not_null<PeerData*> peer,
+		const Extera::SupporterGifts::Gift &gift) {
+	const auto tier = TierKey(gift.artKey);
+	const auto issuer = IssuerLabel(peer, gift);
+	const auto recipient = PeerLabel(peer);
+	const auto message = gift.message.isEmpty()
+		? u"Котик Комару • подарок от команды MawGram"_q
+		: gift.message;
+	auto meta = u"Подарок #"_q
+		+ QString::number(gift.number).rightJustified(4, u'0')
+		+ u" · "_q
+		+ TierName(tier);
+	if (gift.issuedAt > 0) {
+		meta += u"\nВыдан "_q
+			+ QDateTime::fromSecsSinceEpoch(gift.issuedAt).toString(
+				u"dd.MM.yyyy HH:mm"_q);
+	}
+	meta += u"\nПолучатель: "_q + recipient;
+
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setWidth(st::boxWideWidth);
+		box->setTitle(rpl::single(u"MawGram Supporter Gift"_q));
+		box->addRow(
+			object_ptr<SupporterGiftArtwork>(box, tier),
+			st::boxRowPadding + QMargins(0, 0, 0, 6),
+			style::al_center);
+		const auto text = box->addRow(
+			object_ptr<Ui::FlatLabel>(
+				box,
+				rpl::single(message),
+				st::boxLabel),
+			st::boxRowPadding + QMargins(18, 0, 18, 6),
+			style::al_center);
+		text->setSelectable(true);
+		const auto sender = box->addRow(
+			object_ptr<Ui::FlatLabel>(
+				box,
+				rpl::single(u"Отправитель: "_q + issuer),
+				st::boxLabel),
+			st::boxRowPadding + QMargins(18, 0, 18, 2),
+			style::al_center);
+		sender->setSelectable(true);
+		box->addRow(
+			object_ptr<Ui::FlatLabel>(
+				box,
+				rpl::single(meta),
+				st::boxLabel),
+			st::boxRowPadding + QMargins(18, 0, 18, 8),
+			style::al_center);
+		box->addButton(rpl::single(u"Закрыть"_q), [=] {
+			box->closeBox();
+		});
+	}));
 }
 
 void ShowSupporterModerationDialog(

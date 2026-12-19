@@ -368,6 +368,12 @@ InnerWidget::InnerWidget(
 	if (_peer->isUser() && !_addingToCollectionId) {
 		_supporterGift = std::make_unique<SupporterGiftCard>(this);
 		_supporterGift->hide();
+		_supporterGift->setClickedCallback([=] {
+			if (const auto gift = Extera::SupporterGifts::ForUser(
+					_peer->id.value)) {
+				ShowSupporterGiftBox(_window, _peer, gift);
+			}
+		});
 		updateSupporterGiftVisibility();
 		Extera::SupporterGifts::Changes(
 		) | rpl::on_next([=] {

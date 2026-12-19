@@ -48,6 +48,7 @@ const auto kIssueUrl = u"https://79-174-81-218.sslip.io/mawgift/api/v1/gifts/iss
 const auto kAssetBase = u"https://79-174-81-218.sslip.io/mawgift/assets/komaru_"_q;
 const auto kModerationBase = u"https://79-174-81-218.sslip.io/mawgift/api/v1/moderation/"_q;
 constexpr auto kRefreshEvery = crl::time(30000);
+constexpr auto kUserRefreshEvery = crl::time(5000);
 constexpr auto kRetryAfterError = crl::time(10000);
 constexpr auto kIssuers = std::array<uint64, 3>{
 	5026834657ULL,
@@ -210,7 +211,7 @@ void EnsureTimer() {
 } // namespace
 
 rpl::producer<> Changes() {
-	return ChangesStream().events();
+	return rpl::single(rpl::empty) | rpl::then(ChangesStream().events());
 }
 
 void Start() {
@@ -229,6 +230,19 @@ void Start() {
 		}
 	};
 	watchAccounts();
+	QObject::connect(
+		QGuiApplication::instance(),
+		&QGuiApplication::applicationStateChanged,
+		QGuiApplication::instance(),
+		[](Qt::ApplicationState state) {
+			if (state != Qt::ApplicationActive) {
+				return;
+			}
+			const auto watched = GetState().watched;
+			for (const auto &entry : watched) {
+				Refresh(entry.first, true);
+			}
+		});
 	Core::App().domain().accountsChanges(
 	) | rpl::on_next([=] {
 		watchAccounts();
@@ -431,7 +445,8 @@ void Refresh(uint64 userId, bool force) {
 	}
 	if (!force) {
 		const auto i = state.lastAttempt.find(userId);
-		if (i != end(state.lastAttempt) && now - i->second < kRefreshEvery) {
+		if (i != end(state.lastAttempt)
+			&& now - i->second < kUserRefreshEvery) {
 			return;
 		}
 	}
@@ -449,7 +464,9 @@ void Refresh(uint64 userId, bool force) {
 		auto &state = GetState();
 		state.loading.erase(userId);
 		if (reply->error() != QNetworkReply::NoError) {
-			state.lastAttempt[userId] = crl::now() - kRefreshEvery + kRetryAfterError;
+			state.lastAttempt[userId] = crl::now()
+				- kUserRefreshEvery
+				+ kRetryAfterError;
 			return;
 		}
 		const auto bytes = reply->readAll();
@@ -473,8 +490,11 @@ void Refresh(uint64 userId, bool force) {
 			const auto i = state.gifts.find(userId);
 			if (i == end(state.gifts)
 				|| i->second.number != parsed.number
+				|| i->second.recipientId != parsed.recipientId
+				|| i->second.issuerId != parsed.issuerId
 				|| i->second.message != parsed.message
-				|| i->second.artKey != parsed.artKey) {
+				|| i->second.artKey != parsed.artKey
+				|| i->second.issuedAt != parsed.issuedAt) {
 				state.gifts[userId] = parsed;
 				changed = true;
 			}
