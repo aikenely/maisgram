@@ -2846,7 +2846,7 @@ void MainWidget::orderWidgets() {
 		_player->raise();
 	}
 	if (_musicIsland && _musicIsland->isActive()) {
-		_musicIsland->raise();
+		_musicIsland->raiseWithOverlay();
 	}
 	if (_exportTopBar) {
 		_exportTopBar->raise();
@@ -3079,7 +3079,7 @@ void MainWidget::showAll() {
 	}
 	if (_musicIsland && _musicIsland->isActive()) {
 		_musicIsland->show();
-		_musicIsland->raise();
+		_musicIsland->raiseWithOverlay();
 	}
 	if (_callTopBar) {
 		_callTopBar->setVisible(true);
@@ -3298,7 +3298,7 @@ void MainWidget::updateControlsGeometry() {
 			: 0;
 		_musicIsland->updateAnchor(mainRect, topBarBottom);
 		if (_musicIsland->isActive()) {
-			_musicIsland->raise();
+			_musicIsland->raiseWithOverlay();
 		}
 	}
 	refreshResizeAreas();

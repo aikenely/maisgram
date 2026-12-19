@@ -2,6 +2,7 @@
 
 #include "extera/extera_ai_chat.h"
 #include "extera/maw_glass.h"
+#include "extera/maw_music_island.h"
 #include <QtCore/QLocale>
 #include <QtCore/QRegularExpression>
 #include "base/unixtime.h"
@@ -40,6 +41,29 @@
 
 namespace Exd {
 namespace {
+
+[[nodiscard]] int AiRightBound(
+		const QWidget *topBar,
+		int leftX,
+		int rightReserved) {
+	if (!topBar) {
+		return 0;
+	}
+	auto rightBound = topBar->width() - rightReserved;
+	const auto islandRect = Maw::MusicIsland::ActiveRectIn(topBar);
+	if (!islandRect.isEmpty()) {
+		const auto islandLeft = style::RightToLeft()
+			? (topBar->width() - islandRect.x() - islandRect.width())
+			: islandRect.left();
+		const auto islandRight = islandLeft + islandRect.width() - 1;
+		if (islandRight >= leftX) {
+			rightBound = std::min(
+				rightBound,
+				islandLeft - style::ConvertScale(10));
+		}
+	}
+	return rightBound;
+}
 
 [[nodiscard]] QColor Mix(QColor a, QColor b, float64 k) {
 	return QColor(
@@ -639,6 +663,11 @@ AiChatWidget::AiChatWidget(
 }
 
 void AiChatWidget::setupTopBar() {
+	Maw::MusicIsland::LayoutChanges(
+	) | rpl::on_next([=] {
+		updateControlsGeometry();
+		_topBar->update();
+	}, _topBar->lifetime());
 	_topBar->paintRequest() | rpl::on_next([=](QRect clip) {
 		auto p = Painter(_topBar.data());
 		auto hq = PainterHighQualityEnabler(p);
@@ -660,15 +689,37 @@ void AiChatWidget::setupTopBar() {
 			}
 			p.restore();
 			const auto textLeft = (_exdBack && !_exdBack->isHidden())
-				? (_exdBack->x() + _exdBack->width())
-				: (int(plaque.x()) + st::exdAiTitleLeft);
+				? (st::exdTopBarPlaqueMargins.left() + _exdBack->width())
+				: (st::exdTopBarPlaqueMargins.left() + st::exdAiTitleLeft);
 			const auto &font = st::exdAiTitleFont;
 			const auto nameTop = int(plaque.y())
 				+ (int(plaque.height()) - font->height) / 2;
 			p.setPen(st::windowBoldFg);
 			p.setFont(font);
 			const auto title = u"MawGram AI"_q;
-			p.drawText(textLeft, nameTop + font->ascent, title);
+			const auto rightReserved = st::exdTopBarPlaqueMargins.right()
+				+ (_exdSettings ? _exdSettings->width() : 0)
+				+ (_exdClear ? _exdClear->width() : 0)
+				+ style::ConvertScale(8);
+			auto rightBound = AiRightBound(_topBar.data(), textLeft, rightReserved);
+			if (_modelButton && !_modelButton->isHidden()) {
+				const auto modelLogicalLeft = style::RightToLeft()
+					? (_topBar->width() - _modelButton->x() - _modelButton->width())
+					: _modelButton->x();
+				rightBound = std::min(
+					rightBound,
+					modelLogicalLeft - style::ConvertScale(8));
+			}
+			const auto avail = std::max(0, rightBound - textLeft);
+			if (avail > 0) {
+				const auto elidedTitle = font->elided(title, avail);
+				p.drawTextLeft(
+					textLeft,
+					nameTop,
+					_topBar->width(),
+					elidedTitle,
+					font->width(elidedTitle));
+			}
 			return;
 		} else {
 			p.fillRect(clip, st::topBarBg);
@@ -677,7 +728,11 @@ void AiChatWidget::setupTopBar() {
 		const auto size = height - style::ConvertScale(md3 ? 20 : 14);
 		const auto left = st::historyTopBarBack.width
 			+ (md3 ? st::exdTopBarPlaqueMargins.left() : 0);
-		const auto circle = QRect(left, (height - size) / 2, size, size);
+		const auto circle = _topBar->myrtlrect(
+			left,
+			(height - size) / 2,
+			size,
+			size);
 		auto gradient = QLinearGradient(circle.topLeft(), circle.bottomRight());
 		gradient.setColorAt(0., QColor(0x7B, 0x61, 0xFF));
 		gradient.setColorAt(1., QColor(0x2F, 0xB8, 0xFF));
@@ -693,47 +748,71 @@ void AiChatWidget::setupTopBar() {
 		p.setFont(letters);
 		p.setPen(md3 ? st::windowBgActive->c : QColor(255, 255, 255));
 		p.drawText(circle, Qt::AlignCenter, u"AI"_q);
-		const auto textLeft = circle.x() + size + style::ConvertScale(12);
+		const auto textLeft = left + size + style::ConvertScale(12);
 		const auto nameTop = height / 2 - st::semiboldFont->height;
-		p.setPen(st::dialogsNameFg);
-		_title.draw(p, {
-			.position = QPoint(textLeft, nameTop),
-			.availableWidth = _topBar->width() - textLeft,
-		});
-		const auto chipLeft = textLeft
-			+ _title.maxWidth()
-			+ style::ConvertScale(6);
+		const auto rightReserved = (_menuToggle ? _menuToggle->width() : 0)
+			+ st::topBarNameRightPadding;
+		const auto rightBound = AiRightBound(
+			_topBar.data(),
+			textLeft,
+			rightReserved);
+		const auto avail = std::max(0, rightBound - textLeft);
 		const auto chipPadding = style::ConvertScale(6);
 		const auto &chipFont = st::settingsPremiumNewBadge.style.font;
 		const auto chipText = tr::lng_exd_beta(tr::now);
-		const auto chip = QRect(
-			chipLeft,
-			nameTop + (st::semiboldFont->height - chipFont->height) / 2 - 1,
-			chipFont->width(chipText) + chipPadding * 2,
-			chipFont->height + 2);
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::windowBgActive);
-		if (md3) {
-			const auto r = style::ConvertScale(6);
-			p.drawRoundedRect(chip, r, r);
-			p.setPen(st::windowBg);
-		} else {
-			p.drawRoundedRect(chip, chip.height() / 2., chip.height() / 2.);
-			p.setPen(st::windowFgActive);
+		const auto chipGap = style::ConvertScale(6);
+		const auto chipW = chipFont->width(chipText) + chipPadding * 2;
+		const auto showChip = (avail >= _title.maxWidth() + chipGap + chipW);
+		const auto titleAvail = showChip
+			? std::max(0, avail - chipGap - chipW)
+			: avail;
+		if (titleAvail > 0) {
+			p.setPen(st::dialogsNameFg);
+			const auto drawWidth = std::min(_title.maxWidth(), titleAvail);
+			_title.drawLeftElided(
+				p,
+				textLeft,
+				nameTop,
+				drawWidth,
+				_topBar->width());
 		}
-		p.setFont(chipFont);
-		p.drawText(chip, Qt::AlignCenter, chipText);
-		const auto waiting = Extera::AiChatWaiting();
-		p.setFont(st::normalFont);
-		p.setPen(waiting ? st::historyStatusFgTyping : st::historyStatusFg);
-		p.drawText(
-			textLeft,
-			height / 2 + st::normalFont->ascent,
-			waiting
+		if (showChip) {
+			const auto chipLeft = textLeft + _title.maxWidth() + chipGap;
+			const auto chip = _topBar->myrtlrect(
+				chipLeft,
+				nameTop + (st::semiboldFont->height - chipFont->height) / 2 - 1,
+				chipW,
+				chipFont->height + 2);
+			p.setPen(Qt::NoPen);
+			p.setBrush(st::windowBgActive);
+			if (md3) {
+				const auto r = style::ConvertScale(6);
+				p.drawRoundedRect(chip, r, r);
+				p.setPen(st::windowBg);
+			} else {
+				p.drawRoundedRect(chip, chip.height() / 2., chip.height() / 2.);
+				p.setPen(st::windowFgActive);
+			}
+			p.setFont(chipFont);
+			p.drawText(chip, Qt::AlignCenter, chipText);
+		}
+		if (avail > 0) {
+			const auto waiting = Extera::AiChatWaiting();
+			p.setFont(st::normalFont);
+			p.setPen(waiting ? st::historyStatusFgTyping : st::historyStatusFg);
+			const auto subText = waiting
 				? tr::lng_exd_ai_typing(tr::now)
 				: (tr::lng_status_bot(tr::now)
 					+ QString::fromUtf8(" \xC2\xB7 ")
-					+ Extera::AiChatModel()));
+					+ Extera::AiChatModel());
+			const auto elidedSub = st::normalFont->elided(subText, avail);
+			p.drawTextLeft(
+				textLeft,
+				height / 2,
+				_topBar->width(),
+				elidedSub,
+				st::normalFont->width(elidedSub));
+		}
 	}, _topBar->lifetime());
 	const auto back = Ui::CreateChild<Ui::IconButton>(
 		_topBar.data(),
@@ -747,6 +826,7 @@ void AiChatWidget::setupTopBar() {
 		controller()->adaptive().value(
 		) | rpl::on_next([=] {
 			back->setVisible(controller()->adaptive().isOneColumn());
+			updateControlsGeometry();
 			_topBar->update();
 		}, back->lifetime());
 	}
@@ -786,7 +866,9 @@ void AiChatWidget::setupTopBar() {
 			p.drawRoundedRect(r, r.height() / 2., r.height() / 2.);
 			p.setFont(st::semiboldFont);
 			p.setPen(st::windowFg->c);
-			const auto label = Extera::AiChatModel() + u"  ▾"_q;
+			const auto label = st::semiboldFont->elided(
+				Extera::AiChatModel() + u"  ▾"_q,
+				std::max(0, _modelButton->width() - style::ConvertScale(12)));
 			p.drawText(_modelButton->rect(), Qt::AlignCenter, label);
 		}, _modelButton->lifetime());
 	}
@@ -1085,6 +1167,12 @@ void AiChatWidget::updateControlsGeometry() {
 	const auto w = width();
 	const auto md3 = style::Md3Enabled();
 	_topBar->setGeometry(0, 0, w, st::topBarHeight);
+	if (_exdBack) {
+		_exdBack->moveToLeft(
+			md3 ? st::exdTopBarPlaqueMargins.left() : 0,
+			0,
+			w);
+	}
 	_menuToggle->moveToRight(0, 0, w);
 	if (_exdSettings) {
 		_exdSettings->moveToRight(st::exdTopBarPlaqueMargins.right(), 0, w);
@@ -1095,15 +1183,32 @@ void AiChatWidget::updateControlsGeometry() {
 	}
 	if (_modelButton) {
 		const auto label = Extera::AiChatModel() + u"  ▾"_q;
-		const auto bw = std::min(
-			std::max(120, st::semiboldFont->width(label) + 28),
-			std::max(140, w - 280));
+		const auto desiredBw = std::max(120, st::semiboldFont->width(label) + 28);
 		const auto bh = 30;
+		const auto backInset = md3 ? st::exdTopBarPlaqueMargins.left() : 0;
 		const auto titleLeft = (_exdBack && !_exdBack->isHidden())
-			? (_exdBack->x() + _exdBack->width())
+			? (backInset + _exdBack->width())
 			: (st::exdTopBarPlaqueMargins.left() + st::exdAiTitleLeft);
-		const auto x = titleLeft + st::exdAiTitleFont->width(u"MawGram AI"_q) + 12;
-		_modelButton->setGeometry(x, (st::topBarHeight - bh) / 2, bw, bh);
+		const auto gap = style::ConvertScale(12);
+		const auto x = titleLeft + st::exdAiTitleFont->width(u"MawGram AI"_q) + gap;
+		const auto rightReserved = st::exdTopBarPlaqueMargins.right()
+			+ (_exdSettings ? _exdSettings->width() : 0)
+			+ (_exdClear ? _exdClear->width() : 0)
+			+ style::ConvertScale(8);
+		const auto rightBound = AiRightBound(_topBar.data(), titleLeft, rightReserved);
+		const auto maxBw = std::max(0, rightBound - x);
+		const auto minBw = style::ConvertScale(72);
+		if (maxBw >= minBw) {
+			_modelButton->setGeometryToLeft(
+				x,
+				(st::topBarHeight - bh) / 2,
+				std::min(desiredBw, maxBw),
+				bh,
+				w);
+			_modelButton->show();
+		} else {
+			_modelButton->hide();
+		}
 	}
 	_topBarShadow->setGeometry(
 		0,

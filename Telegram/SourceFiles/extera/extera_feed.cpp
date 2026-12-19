@@ -10,6 +10,7 @@
 #include "dialogs/dialogs_indexed_list.h"
 #include "dialogs/dialogs_main_list.h"
 #include "extera/extera_config.h"
+#include "extera/maw_music_island.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/view/history_view_element.h"
@@ -640,8 +641,12 @@ FeedWidget::FeedWidget(
 
 void FeedWidget::setupTopBar() {
 	_topBar->resize(width(), st::topBarHeight);
+	Maw::MusicIsland::LayoutChanges(
+	) | rpl::on_next([=] {
+		_topBar->update();
+	}, _topBar->lifetime());
 	_topBar->paintRequest() | rpl::on_next([=](QRect clip) {
-		auto p = QPainter(_topBar.data());
+		auto p = Painter(_topBar.data());
 		const auto md3 = style::Md3Enabled();
 		if (md3) {
 			const auto plaque = QRectF(_topBar->rect().marginsRemoved(
@@ -658,55 +663,92 @@ void FeedWidget::setupTopBar() {
 		p.setFont(st::semiboldFont);
 		const auto left = st::historyTopBarBack.width
 			+ (md3 ? st::exdTopBarPlaqueMargins.left() : 0);
+		const auto rightTaken = md3
+			? (st::exdTopBarPlaqueMargins.right()
+				+ (_exdSettings ? _exdSettings->width() : 0)
+				+ st::topBarNameRightPadding)
+			: ((_menuToggle ? _menuToggle->width() : 0)
+				+ st::topBarNameRightPadding);
+		auto rightBound = _topBar->width() - rightTaken;
+		const auto islandRect = Maw::MusicIsland::ActiveRectIn(_topBar.data());
+		if (!islandRect.isEmpty()) {
+			const auto islandLeft = style::RightToLeft()
+				? (_topBar->width() - islandRect.x() - islandRect.width())
+				: islandRect.left();
+			const auto islandRight = islandLeft + islandRect.width() - 1;
+			if (islandRight >= left) {
+				rightBound = std::min(
+					rightBound,
+					islandLeft - style::ConvertScale(10));
+			}
+		}
+		const auto available = std::max(0, rightBound - left);
 		const auto categories = Categories();
 		const auto category = CurrentCategory(categories);
+		const auto drawTitleText = [&](int top) {
+			const auto drawWidth = std::min(_titleText.maxWidth(), available);
+			_titleText.draw(p, {
+				.position = QPoint(
+					style::RightToLeft()
+						? (_topBar->width() - left - drawWidth)
+						: left,
+					top),
+				.availableWidth = drawWidth,
+				.now = crl::now(),
+				.elisionLines = 1,
+			});
+		};
 		if (md3) {
 			const auto nameTop = st::topBarArrowPadding.top();
 			const auto statusTop = _topBar->height()
 				- st::topBarArrowPadding.bottom()
 				- st::dialogsTextFont->height;
-			const auto available = _topBar->width() - left * 2;
-			if (category && !_titleText.isEmpty()) {
-				_titleText.draw(p, {
-					.position = QPoint(left, nameTop),
-					.availableWidth = available,
-					.now = crl::now(),
-					.elisionLines = 1,
-				});
-			} else {
-				p.drawText(
-					left,
-					nameTop + st::semiboldFont->ascent,
-					tr::lng_extera_feed(tr::now));
-			}
-			p.setPen(st::historyStatusFg);
-			p.setFont(st::dialogsTextFont);
-			p.drawText(
-				left,
-				statusTop + st::dialogsTextFont->ascent,
-				st::dialogsTextFont->elided(
+			if (available > 0) {
+				if (category && !_titleText.isEmpty()) {
+					drawTitleText(nameTop);
+				} else {
+					const auto elidedTitle = st::semiboldFont->elided(
+						tr::lng_extera_feed(tr::now),
+						available);
+					p.drawTextLeft(
+						left,
+						nameTop,
+						_topBar->width(),
+						elidedTitle,
+						st::semiboldFont->width(elidedTitle));
+				}
+				p.setPen(st::historyStatusFg);
+				p.setFont(st::dialogsTextFont);
+				const auto elidedUnread = st::dialogsTextFont->elided(
 					tr::lng_exd_feed_unread(
 						tr::now,
 						lt_amount,
 						QString::number(_exdUnread)),
-					available));
+					available);
+				p.drawTextLeft(
+					left,
+					statusTop,
+					_topBar->width(),
+					elidedUnread,
+					st::dialogsTextFont->width(elidedUnread));
+			}
 			return;
 		}
-		if (category && !_titleText.isEmpty()) {
-			_titleText.draw(p, {
-				.position = QPoint(
+		if (available > 0) {
+			const auto titleTop = (_topBar->height() - st::semiboldFont->height) / 2;
+			if (category && !_titleText.isEmpty()) {
+				drawTitleText(titleTop);
+			} else {
+				const auto elidedTitle = st::semiboldFont->elided(
+					tr::lng_extera_feed(tr::now),
+					available);
+				p.drawTextLeft(
 					left,
-					(_topBar->height() - st::semiboldFont->height) / 2),
-				.availableWidth = _topBar->width() - left * 2,
-				.now = crl::now(),
-				.elisionLines = 1,
-			});
-		} else {
-			p.drawText(
-				left,
-				(_topBar->height() - st::semiboldFont->height) / 2
-					+ st::semiboldFont->ascent,
-				tr::lng_extera_feed(tr::now));
+					titleTop,
+					_topBar->width(),
+					elidedTitle,
+					st::semiboldFont->width(elidedTitle));
+			}
 		}
 	}, _topBar->lifetime());
 	const auto back = Ui::CreateChild<Ui::IconButton>(
@@ -1046,6 +1088,13 @@ void FeedWidget::updateControlsGeometry() {
 	_topBar->resize(contentWidth, st::topBarHeight);
 	_topBar->moveToLeft(0, 0);
 	_topBar->raise();
+	if (_exdBack) {
+		_exdBack->moveToLeft(
+			style::Md3Enabled() ? st::exdTopBarPlaqueMargins.left() : 0,
+			0,
+			contentWidth);
+		_exdBack->raise();
+	}
 	if (_menuToggle) {
 		_menuToggle->moveToRight(0, 0, contentWidth);
 		_menuToggle->raise();

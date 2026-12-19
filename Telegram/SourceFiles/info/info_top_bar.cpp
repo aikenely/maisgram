@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 #include "extera/maw_glass.h"
 #include "window/themes/window_theme.h"
+#include "extera/maw_music_island.h"
 
 #include "dialogs/ui/dialogs_stories_list.h"
 #include "lang/lang_keys.h"
@@ -34,6 +35,30 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_info.h"
 
 namespace Info {
+namespace {
+
+[[nodiscard]] int BoundRightForMusicIsland(
+		const QWidget *widget,
+		int outerWidth,
+		int leftX,
+		int defaultRight) {
+	const auto islandRect = Maw::MusicIsland::ActiveRectIn(widget);
+	if (islandRect.isEmpty()) {
+		return defaultRight;
+	}
+	const auto islandLogicalLeft = style::RightToLeft()
+		? (outerWidth - islandRect.x() - islandRect.width())
+		: islandRect.left();
+	const auto islandLogicalRight = islandLogicalLeft + islandRect.width() - 1;
+	if (islandLogicalRight < leftX) {
+		return defaultRight;
+	}
+	return std::min(
+		defaultRight,
+		islandLogicalLeft - style::ConvertScale(10));
+}
+
+} // namespace
 
 TopBar::TopBar(
 	QWidget *parent,
@@ -50,6 +75,10 @@ TopBar::TopBar(
 	setAttribute(Qt::WA_OpaquePaintEvent, !_roundRect);
 	setSelectedItems(std::move(selectedItems));
 	updateControlsVisibility(anim::type::instant);
+	Maw::MusicIsland::LayoutChanges(
+	) | rpl::on_next([=] {
+		updateControlsGeometry(width());
+	}, lifetime());
 }
 
 template <typename Callback>
@@ -430,15 +459,25 @@ void TopBar::updateDefaultControlsGeometry(int newWidth) {
 		const auto y = _subtitle
 			? _st.titleWithSubtitlePosition.y()
 			: _st.titlePosition.y();
-		const auto available = std::max(newWidth - right - x, 0);
+		const auto rightBound = BoundRightForMusicIsland(
+			this,
+			newWidth,
+			x,
+			newWidth - right);
+		const auto available = std::max(rightBound - x, 0);
 		_title->entity()->resizeToWidth(available);
 		_title->moveToLeft(x, y, newWidth);
 		if (_subtitle) {
 			const auto subtitleX = _back
 				? _st.back.width
 				: _st.subtitlePosition.x();
+			const auto subRightBound = BoundRightForMusicIsland(
+				this,
+				newWidth,
+				subtitleX,
+				newWidth - right);
 			_subtitle->entity()->resizeToWidth(
-				std::max(newWidth - right - subtitleX, 0));
+				std::max(subRightBound - subtitleX, 0));
 			_subtitle->moveToLeft(
 				subtitleX,
 				_st.subtitlePosition.y(),
@@ -469,11 +508,16 @@ void TopBar::updateSelectionControlsGeometry(int newWidth) {
 	}
 
 	auto left = 0;
-	_cancelSelection->moveToLeft(left, 0);
+	_cancelSelection->moveToLeft(left, 0, newWidth);
 	left += _cancelSelection->width();
 
 	const auto top = 0;
-	const auto availableWidth = newWidth - left - right;
+	const auto rightBound = BoundRightForMusicIsland(
+		this,
+		newWidth,
+		left,
+		newWidth - right);
+	const auto availableWidth = std::max(0, rightBound - left);
 	_selectionText->resizeToNaturalWidth(availableWidth);
 	_selectionText->moveToLeft(
 		left,
@@ -502,8 +546,14 @@ void TopBar::updateStoriesGeometry(int newWidth) {
 	const auto height = small.photo + 2 * small.photoTop;
 	const auto top = _st.titlePosition.y()
 		+ (_st.title.style.font->height - height) / 2;
+	const auto rightBound = BoundRightForMusicIsland(
+		this,
+		newWidth,
+		wrapLeft,
+		newWidth - right);
+	_storiesWrap->setMaximumWidth(std::max(0, rightBound - wrapLeft));
 	_stories->setLayoutConstraints({ left, top }, style::al_left);
-	_storiesWrap->move(wrapLeft, 0);
+	_storiesWrap->moveToLeft(wrapLeft, 0, newWidth);
 }
 
 void TopBar::paintEvent(QPaintEvent *e) {

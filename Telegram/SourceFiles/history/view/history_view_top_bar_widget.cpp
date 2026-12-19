@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "window/themes/window_theme.h"
 #include "extera/maw_glass.h"
+#include "extera/maw_music_island.h"
 #include "extera/maw_video_bg.h"
 
 #include "history/history.h"
@@ -130,6 +131,26 @@ QString TopBarNameText(
 		}
 	}
 	return peer->topBarNameText();
+}
+
+[[nodiscard]] int BoundRightForMusicIsland(
+		const QWidget *widget,
+		int left,
+		int defaultRightBound) {
+	const auto islandRect = Maw::MusicIsland::ActiveRectIn(widget);
+	if (islandRect.isEmpty()) {
+		return defaultRightBound;
+	}
+	const auto islandLogicalLeft = style::RightToLeft()
+		? (widget->width() - islandRect.x() - islandRect.width())
+		: islandRect.left();
+	const auto islandLogicalRight = islandLogicalLeft + islandRect.width() - 1;
+	if (islandLogicalRight < left) {
+		return defaultRightBound;
+	}
+	return std::min(
+		defaultRightBound,
+		islandLogicalLeft - style::ConvertScale(10));
 }
 
 } // namespace
@@ -332,6 +353,11 @@ TopBarWidget::TopBarWidget(
 	_menuToggle->setAccessibleName(tr::lng_chat_menu(tr::now));
 	_back->setAccessibleName(tr::lng_go_back(tr::now));
 	_cancelChoose->setAccessibleName(tr::lng_cancel(tr::now));
+	Maw::MusicIsland::LayoutChanges(
+	) | rpl::on_next([=] {
+		updateMembersShowArea();
+		update();
+	}, lifetime());
 }
 
 TopBarWidget::~TopBarWidget() = default;
@@ -714,25 +740,38 @@ void TopBarWidget::paintTopBar(Painter &p) {
 		nametop = margins.top() + (inner - both) / 2;
 		statustop = nametop + st::semiboldFont->height;
 	}
-	auto namewidth = width()
+	const auto defaultRightBound = width()
 		- _rightTaken
-		- nameleft
 		- st::topBarNameRightPadding;
+	const auto rightBound = BoundRightForMusicIsland(
+		this,
+		nameleft,
+		defaultRightBound);
+	auto namewidth = std::max(0, rightBound - nameleft);
 	auto statuswidth = namewidth;
 
 	if (_chooseForReportReason) {
-		const auto text = _chooseForReportReason->optionText;
-		p.setPen(st::dialogsNameFg);
-		p.setFont(st::semiboldFont);
-		p.drawTextLeft(nameleft, nametop, width(), text);
-
-		p.setFont(st::dialogsTextFont);
-		p.setPen(st::historyStatusFg);
-		p.drawTextLeft(
-			nameleft,
-			statustop,
-			width(),
-			tr::lng_report_select_messages(tr::now));
+		if (namewidth > 0) {
+			const auto text = _chooseForReportReason->optionText;
+			p.setPen(st::dialogsNameFg);
+			p.setFont(st::semiboldFont);
+			p.drawTextLeft(
+				nameleft,
+				nametop,
+				width(),
+				st::semiboldFont->elided(text, namewidth));
+		}
+		if (statuswidth > 0) {
+			p.setFont(st::dialogsTextFont);
+			p.setPen(st::historyStatusFg);
+			p.drawTextLeft(
+				nameleft,
+				statustop,
+				width(),
+				st::dialogsTextFont->elided(
+					tr::lng_report_select_messages(tr::now),
+					statuswidth));
+		}
 		return;
 	}
 
@@ -744,25 +783,37 @@ void TopBarWidget::paintTopBar(Painter &p) {
 	const auto topic = _activeChat.key.topic();
 	const auto namePeer = titleNamePeer();
 	if (topic && _activeChat.section == Section::Replies) {
-		p.setPen(st::dialogsNameFg);
-		topic->chatListNameText().drawElided(
-			p,
-			nameleft,
-			nametop,
-			namewidth);
-
-		p.setFont(st::dialogsTextFont);
-		if (!paintConnectingState(p, nameleft, statustop, width())
-			&& !paintSendAction(
+		if (namewidth > 0) {
+			p.setPen(st::dialogsNameFg);
+			topic->chatListNameText().drawElided(
 				p,
 				nameleft,
-				statustop,
-				namewidth,
-				width(),
-				st::historyStatusFgTyping,
-				now)) {
-			p.setPen(st::historyStatusFg);
-			p.drawTextLeft(nameleft, statustop, width(), _customTitleText);
+				nametop,
+				namewidth);
+		}
+		if (statuswidth > 0) {
+			p.save();
+			p.setClipRect(
+				myrtlrect(nameleft, statustop, statuswidth, height() - statustop),
+				Qt::IntersectClip);
+			p.setFont(st::dialogsTextFont);
+			if (!paintConnectingState(p, nameleft, statustop, width())
+				&& !paintSendAction(
+					p,
+					nameleft,
+					statustop,
+					statuswidth,
+					width(),
+					st::historyStatusFgTyping,
+					now)) {
+				p.setPen(st::historyStatusFg);
+				p.drawTextLeft(
+					nameleft,
+					statustop,
+					width(),
+					st::dialogsTextFont->elided(_customTitleText, statuswidth));
+			}
+			p.restore();
 		}
 	} else if (folder
 		|| (peer
@@ -790,7 +841,7 @@ void TopBarWidget::paintTopBar(Painter &p) {
 			? tr::lng_verification_codes(tr::now)
 			: peer->name();
 		const auto opacity = folder ? _titleShownRatio : 1.;
-		if (opacity > 0.) {
+		if (opacity > 0. && namewidth > 0) {
 			const auto textWidth = st::historySavedFont->width(text);
 			if (namewidth < textWidth) {
 				text = st::historySavedFont->elided(text, namewidth);
@@ -806,25 +857,35 @@ void TopBarWidget::paintTopBar(Painter &p) {
 			p.setOpacity(1.);
 		}
 	} else if (_activeChat.section == Section::Replies) {
-		p.setPen(st::dialogsNameFg);
-		p.setFont(st::semiboldFont);
-		p.drawTextLeft(
-			nameleft,
-			nametop,
-			width(),
-			tr::lng_manage_discussion_group(tr::now));
-
-		p.setFont(st::dialogsTextFont);
-		if (!paintConnectingState(p, statusleft, statustop, width())
-			&& !paintSendAction(
-				p,
-				statusleft,
-				statustop,
-				statuswidth,
+		if (namewidth > 0) {
+			p.setPen(st::dialogsNameFg);
+			p.setFont(st::semiboldFont);
+			p.drawTextLeft(
+				nameleft,
+				nametop,
 				width(),
-				st::historyStatusFgTyping,
-				now)) {
-			paintStatus(p, statusleft, statustop, statuswidth, width());
+				st::semiboldFont->elided(
+					tr::lng_manage_discussion_group(tr::now),
+					namewidth));
+		}
+		if (statuswidth > 0) {
+			p.save();
+			p.setClipRect(
+				myrtlrect(statusleft, statustop, statuswidth, height() - statustop),
+				Qt::IntersectClip);
+			p.setFont(st::dialogsTextFont);
+			if (!paintConnectingState(p, statusleft, statustop, width())
+				&& !paintSendAction(
+					p,
+					statusleft,
+					statustop,
+					statuswidth,
+					width(),
+					st::historyStatusFgTyping,
+					now)) {
+				paintStatus(p, statusleft, statustop, statuswidth, width());
+			}
+			p.restore();
 		}
 	} else if (namePeer) {
 		if (_titleNameVersion < namePeer->nameVersion()) {
@@ -844,59 +905,81 @@ void TopBarWidget::paintTopBar(Painter &p) {
 				titleText,
 				Ui::NameTextOptions());
 		}
-		if (const auto info = namePeer->botVerifyDetails()) {
-			if (!_titleBadge.ready(info)) {
-				_titleBadge.set(
-					info,
-					namePeer->owner().customEmojiManager().factory(
-						Data::CustomEmojiSizeTag::Isolated),
-					[=] { update(); });
+		if (namewidth > 0) {
+			p.save();
+			p.setClipRect(
+				myrtlrect(nameleft, 0, namewidth, height()),
+				Qt::IntersectClip);
+			if (const auto info = namePeer->botVerifyDetails()) {
+				if (!_titleBadge.ready(info)) {
+					_titleBadge.set(
+						info,
+						namePeer->owner().customEmojiManager().factory(
+							Data::CustomEmojiSizeTag::Isolated),
+						[=] { update(); });
+				}
+				if (namewidth > st::dialogsChatTypeSkip) {
+					const auto position = QPoint{ nameleft, nametop };
+					const auto skip = _titleBadge.drawVerified(p, position, st::dialogsVerifiedColors);
+					nameleft += skip + st::dialogsChatTypeSkip;
+					namewidth = std::max(0, namewidth - skip - st::dialogsChatTypeSkip);
+				}
 			}
-			const auto position = QPoint{ nameleft, nametop };
-			const auto skip = _titleBadge.drawVerified(p, position, st::dialogsVerifiedColors);
-			nameleft += skip + st::dialogsChatTypeSkip;
-			namewidth -= skip + st::dialogsChatTypeSkip;
+			const auto minBadgeWidth = st::dialogsVerifiedIcon.width();
+			const auto badgeWidth = (namewidth >= minBadgeWidth)
+				? _titleBadge.drawGetWidth(p, {
+					.peer = namePeer,
+					.rectForName = QRect(
+						nameleft,
+						nametop,
+						namewidth,
+						st::msgNameStyle.font->height),
+					.nameWidth = _title.maxWidth(),
+					.outerWidth = width(),
+					.verified = &st::dialogsVerifiedIcon,
+					.premium = &st::dialogsPremiumIcon.icon,
+					.scam = &st::attentionButtonFg,
+					.direct = &st::windowSubTextFg,
+					.premiumFg = &st::dialogsVerifiedIconBg,
+					.customEmojiRepaint = [=] { update(); },
+					.now = now,
+					.bothVerifyAndStatus = true,
+					.paused = _controller->isGifPausedAtLeastFor(
+						Window::GifPauseReason::Any),
+				})
+				: 0;
+			namewidth = std::max(0, namewidth - badgeWidth);
+
+			if (namewidth > 0) {
+				p.setPen(st::dialogsNameFg);
+				_title.drawLeftElided(
+					p,
+					nameleft,
+					nametop,
+					std::min(_title.maxWidth(), namewidth),
+					width());
+			}
+			p.restore();
 		}
-		const auto badgeWidth = _titleBadge.drawGetWidth(p, {
-			.peer = namePeer,
-			.rectForName = QRect(
-				nameleft,
-				nametop,
-				namewidth,
-				st::msgNameStyle.font->height),
-			.nameWidth = _title.maxWidth(),
-			.outerWidth = width(),
-			.verified = &st::dialogsVerifiedIcon,
-			.premium = &st::dialogsPremiumIcon.icon,
-			.scam = &st::attentionButtonFg,
-			.direct = &st::windowSubTextFg,
-			.premiumFg = &st::dialogsVerifiedIconBg,
-			.customEmojiRepaint = [=] { update(); },
-			.now = now,
-			.bothVerifyAndStatus = true,
-			.paused = _controller->isGifPausedAtLeastFor(
-				Window::GifPauseReason::Any),
-		});
-		namewidth -= badgeWidth;
 
-		p.setPen(st::dialogsNameFg);
-		_title.draw(p, {
-			.position = { nameleft, nametop },
-			.availableWidth = namewidth,
-			.elisionLines = 1,
-		});
-
-		p.setFont(st::dialogsTextFont);
-		if (!paintConnectingState(p, statusleft, statustop, width())
-			&& !paintSendAction(
-				p,
-				statusleft,
-				statustop,
-				statuswidth,
-				width(),
-				st::historyStatusFgTyping,
-				now)) {
-			paintStatus(p, statusleft, statustop, statuswidth, width());
+		if (statuswidth > 0) {
+			p.save();
+			p.setClipRect(
+				myrtlrect(statusleft, statustop, statuswidth, height() - statustop),
+				Qt::IntersectClip);
+			p.setFont(st::dialogsTextFont);
+			if (!paintConnectingState(p, statusleft, statustop, width())
+				&& !paintSendAction(
+					p,
+					statusleft,
+					statustop,
+					statuswidth,
+					width(),
+					st::historyStatusFgTyping,
+					now)) {
+				paintStatus(p, statusleft, statustop, statuswidth, width());
+			}
+			p.restore();
 		}
 	}
 }
@@ -924,7 +1007,7 @@ bool TopBarWidget::paintSendAction(
 		int outerWidth,
 		style::color fg,
 		crl::time now) {
-	if (!_sendAction) {
+	if (!_sendAction || availableWidth <= 0) {
 		return false;
 	}
 	const auto seen = _emojiInteractionSeen.get();
@@ -933,18 +1016,22 @@ bool TopBarWidget::paintSendAction(
 	}
 	const auto animationWidth = seen->animation.width();
 	const auto extraAnimationWidth = animationWidth * 2;
-	seen->animation.paint(
-		p,
-		fg,
-		x,
-		y + st::normalFont->ascent,
-		outerWidth,
-		now);
+	if (availableWidth >= animationWidth) {
+		seen->animation.paint(
+			p,
+			fg,
+			x,
+			y + st::normalFont->ascent,
+			outerWidth,
+			now);
+	}
 
 	x += animationWidth;
 	availableWidth -= extraAnimationWidth;
-	p.setPen(fg);
-	seen->text.drawElided(p, x, y, availableWidth);
+	if (availableWidth > 0) {
+		p.setPen(fg);
+		seen->text.drawElided(p, x, y, availableWidth);
+	}
 	return true;
 }
 
@@ -956,18 +1043,38 @@ bool TopBarWidget::paintConnectingState(
 	if (!_connecting) {
 		return false;
 	}
-	_connecting->draw(
-		p,
-		{
-			st::topBarConnectingPosition.x() + left,
-			st::topBarConnectingPosition.y() + top
-		},
-		outerWidth);
-	left += st::topBarConnectingPosition.x()
+	const auto defaultRightBound = width()
+		- _rightTaken
+		- st::topBarNameRightPadding;
+	const auto rightBound = BoundRightForMusicIsland(
+		this,
+		left,
+		defaultRightBound);
+	const auto avail = std::max(0, rightBound - left);
+	const auto spinnerSpan = st::topBarConnectingPosition.x()
 		+ st::topBarConnectingAnimation.size.width()
 		+ st::topBarConnectingSkip;
-	p.setPen(st::historyStatusFg);
-	p.drawTextLeft(left, top, outerWidth, tr::lng_status_connecting(tr::now));
+	if (avail >= spinnerSpan) {
+		_connecting->draw(
+			p,
+			{
+				st::topBarConnectingPosition.x() + left,
+				st::topBarConnectingPosition.y() + top
+			},
+			outerWidth);
+	}
+	left += spinnerSpan;
+	const auto textAvail = avail - spinnerSpan;
+	if (textAvail > 0) {
+		p.setPen(st::historyStatusFg);
+		p.drawTextLeft(
+			left,
+			top,
+			outerWidth,
+			st::dialogsTextFont->elided(
+				tr::lng_status_connecting(tr::now),
+				textAvail));
+	}
 	return true;
 }
 
@@ -977,11 +1084,18 @@ void TopBarWidget::paintStatus(
 		int top,
 		int availableWidth,
 		int outerWidth) {
+	if (availableWidth <= 0) {
+		return;
+	}
 	using Section = Dialogs::EntryState::Section;
 	const auto section = _activeChat.section;
 	if (section == Section::Replies || section == Section::SavedSublist) {
 		p.setPen(st::historyStatusFg);
-		p.drawTextLeft(left, top, outerWidth, _customTitleText);
+		p.drawTextLeft(
+			left,
+			top,
+			outerWidth,
+			st::dialogsTextFont->elided(_customTitleText, availableWidth));
 	} else {
 		p.setPen(_titlePeerTextOnline
 			? st::historyStatusFgActive
@@ -998,7 +1112,15 @@ void TopBarWidget::paintStatus(
 QRect TopBarWidget::getMembersShowAreaGeometry() const {
 	int membersTextLeft = _leftTaken;
 	int membersTextTop = st::topBarHeight - st::topBarArrowPadding.bottom() - st::dialogsTextFont->height;
-	int membersTextWidth = _titlePeerText.maxWidth();
+	const auto defaultRightBound = width()
+		- _rightTaken
+		- st::topBarNameRightPadding;
+	const auto rightBound = BoundRightForMusicIsland(
+		this,
+		membersTextLeft,
+		defaultRightBound);
+	const auto availableWidth = std::max(0, rightBound - membersTextLeft);
+	int membersTextWidth = std::min(_titlePeerText.maxWidth(), availableWidth);
 	int membersTextHeight = st::topBarHeight - membersTextTop;
 
 	return myrtlrect(membersTextLeft, membersTextTop, membersTextWidth, membersTextHeight);
@@ -1517,6 +1639,11 @@ void TopBarWidget::updateControlsGeometry() {
 	if (!_search->isHidden()) {
 		_rightTaken += _search->width() + st::topBarCallSkip;
 	}
+
+	const auto rightEffective = _search->isHidden()
+		? _rightTaken
+		: (_rightTaken - st::topBarCallSkip);
+	Maw::MusicIsland::UpdateTopBarInsets(this, _leftTaken, rightEffective);
 
 	updateMembersShowArea();
 }
