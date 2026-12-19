@@ -2474,6 +2474,20 @@ void Application::RegisterUrlScheme() {
 		.displayAppDescription = AppName.utf16(),
 	});
 
+	// MawGram-specific scheme for copied settings links and other direct
+	// links. It avoids tg:// handler conflicts with a separate Telegram app;
+	// TryConvertUrlToLocal maps it onto the existing tg:// router on launch.
+	base::Platform::RegisterUrlScheme(base::Platform::UrlSchemeDescriptor{
+		.executable = Platform::ExecutablePathForShortcuts(),
+		.arguments = arguments,
+		.protocol = u"mawgram"_q,
+		.protocolName = u"MawGram Link"_q,
+		.shortAppName = u"mawgram"_q,
+		.longAppName = u"MawGram"_q,
+		.displayAppName = AppName.utf16(),
+		.displayAppDescription = AppName.utf16(),
+	});
+
 	base::Platform::RegisterUrlScheme(base::Platform::UrlSchemeDescriptor{
 		.executable = Platform::ExecutablePathForShortcuts(),
 		.arguments = arguments,
