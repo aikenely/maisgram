@@ -17,6 +17,8 @@
 #include <QtCore/QJsonObject>
 #include <QtCore/QSaveFile>
 
+#include <zlib.h>
+
 namespace Exd::SettingsSync {
 namespace {
 
@@ -26,7 +28,17 @@ const auto kChunkPrefix = u"exd_settings_"_q;
 const auto kUpdatedKey = u"exd_settings_updated"_q;
 const auto kEncodingKey = u"exd_settings_encoding"_q;
 const auto kEncoding = u"qz_base64_v1"_q;
+// Cloud storage is untrusted, so keep chunk metadata, the encoded payload
+// and the decompressed result within bounds that are generous for real
+// backups but safe against corrupt or hostile values.
 constexpr auto kChunkSize = 3000;
+constexpr auto kMaxChunkCount = 512;
+constexpr auto kMaxEncodedBytes = kMaxChunkCount * kChunkSize;
+constexpr auto kMaxStorageResponseBytes = kMaxEncodedBytes + 128 * 1024;
+constexpr auto kMaxCompressedBytes = 1024 * 1024;
+constexpr auto kMaxUncompressedBytes = 4 * 1024 * 1024;
+constexpr auto kMaxPresetCount = 64;
+constexpr auto kMaxPresetNameLength = 128;
 constexpr auto kAutoSyncDelay = 15 * crl::time(1000);
 
 using Done = Fn<void(QString error)>;
@@ -53,6 +65,118 @@ using Values = Fn<void(QJsonObject values, QString error)>;
 		}
 	}
 	return false;
+}
+
+[[nodiscard]] bool IsValidPresetName(const QString &name) {
+	return !name.isEmpty() && name.size() <= kMaxPresetNameLength;
+}
+
+[[nodiscard]] bool AreValidPresets(const QJsonObject &presets) {
+	for (auto i = presets.begin(); i != presets.end(); ++i) {
+		if (!IsValidPresetName(i.key()) || !i.value().isObject()) {
+			return false;
+		}
+	}
+	return true;
+}
+
+[[nodiscard]] bool IsBase64Payload(const QString &payload) {
+	for (const auto ch : payload) {
+		const auto u = ch.unicode();
+		const auto valid = (u >= 'A' && u <= 'Z')
+			|| (u >= 'a' && u <= 'z')
+			|| (u >= '0' && u <= '9')
+			|| u == '+'
+			|| u == '/'
+			|| u == '=';
+		if (!valid) {
+			return false;
+		}
+	}
+	return true;
+}
+
+[[nodiscard]] bool DecodeBase64Payload(
+		const QString &payload,
+		QByteArray *compressed) {
+	if (payload.isEmpty()
+		|| payload.size() > kMaxEncodedBytes
+		|| !IsBase64Payload(payload)) {
+		return false;
+	}
+	const auto decoded = QByteArray::fromBase64Encoding(
+		payload.toLatin1(),
+		QByteArray::Base64Encoding
+			| QByteArray::AbortOnBase64DecodingErrors);
+	if (!decoded
+		|| decoded.decoded.isEmpty()
+		|| decoded.decoded.size() > kMaxCompressedBytes) {
+		return false;
+	}
+	*compressed = decoded.decoded;
+	return true;
+}
+
+[[nodiscard]] bool DecompressPayload(
+		const QByteArray &compressed,
+		QByteArray *result) {
+	// qCompress() prepends the uncompressed size as a big-endian quint32
+	// before the zlib stream. Validate it before allocating memory and
+	// decompress into a buffer of the declared size, so a corrupt header or
+	// a stream that expands beyond the limit is rejected without growing.
+	if (compressed.size() < 8 || compressed.size() > kMaxCompressedBytes) {
+		return false;
+	}
+	const auto data = reinterpret_cast<const uchar*>(compressed.constData());
+	const auto expected = (quint32(data[0]) << 24)
+		| (quint32(data[1]) << 16)
+		| (quint32(data[2]) << 8)
+		| quint32(data[3]);
+	if (expected == 0 || expected > quint32(kMaxUncompressedBytes)) {
+		return false;
+	}
+	auto output = QByteArray(int(expected), char(0));
+	auto size = uLongf(expected);
+	const auto status = ::uncompress(
+		reinterpret_cast<Bytef*>(output.data()),
+		&size,
+		reinterpret_cast<const Bytef*>(data + 4),
+		uLong(compressed.size() - 4));
+	if (status != Z_OK || size != expected) {
+		return false;
+	}
+	*result = output;
+	return true;
+}
+
+[[nodiscard]] bool ParsePayload(
+		const QByteArray &json,
+		QJsonObject *settings,
+		QJsonObject *presets) {
+	auto error = QJsonParseError();
+	const auto document = QJsonDocument::fromJson(json, &error);
+	if (error.error != QJsonParseError::NoError || !document.isObject()) {
+		return false;
+	}
+	const auto object = document.object();
+	if (object.isEmpty()) {
+		return false;
+	}
+	const auto version = object.value(u"v"_q);
+	if (!version.isUndefined()
+		&& (!version.isDouble() || version.toDouble() != 1.)) {
+		return false;
+	}
+	const auto settingsValue = object.value(u"settings"_q);
+	const auto presetsValue = object.value(u"presets"_q);
+	if ((!settingsValue.isUndefined() && !settingsValue.isObject())
+		|| (!presetsValue.isUndefined() && !presetsValue.isObject())
+		|| (settingsValue.isUndefined() && presetsValue.isUndefined())) {
+		return false;
+	}
+	*settings = settingsValue.toObject();
+	*presets = presetsValue.toObject();
+	return true;
 }
 
 [[nodiscard]] QString PresetsPath() {
@@ -173,8 +297,16 @@ void GetValues(
 		if (!error.isEmpty()) {
 			done(QJsonObject(), error);
 			return;
+		} else if (data.size() > kMaxStorageResponseBytes) {
+			done(QJsonObject(), u"PAYLOAD_TOO_LARGE"_q);
+			return;
 		}
-		done(QJsonDocument::fromJson(data).object(), QString());
+		const auto parsed = QJsonDocument::fromJson(data);
+		if (!parsed.isObject()) {
+			done(QJsonObject(), u"BAD_PAYLOAD"_q);
+			return;
+		}
+		done(parsed.object(), QString());
 	});
 }
 
@@ -185,6 +317,16 @@ void UploadChunks(
 		int count,
 		TimeId date,
 		Done done) {
+	if (count <= 0 || index < 0 || index > count) {
+		done(u"BAD_PAYLOAD"_q);
+		return;
+	} else if (count > kMaxChunkCount) {
+		done(u"TOO_MANY_CHUNKS"_q);
+		return;
+	} else if (payload.size() > kMaxEncodedBytes) {
+		done(u"PAYLOAD_TOO_LARGE"_q);
+		return;
+	}
 	if (index == count) {
 		SetValue(session, kEncodingKey, kEncoding, [=](QString error) {
 			if (!error.isEmpty()) {
@@ -231,7 +373,16 @@ void FetchChunks(
 		not_null<Main::Session*> session,
 		int count,
 		Fn<void(QString payload, QString error)> done) {
+	if (count <= 0 || count > kMaxChunkCount) {
+		done(
+			QString(),
+			(count > kMaxChunkCount)
+				? u"TOO_MANY_CHUNKS"_q
+				: u"BAD_PAYLOAD"_q);
+		return;
+	}
 	auto keys = QStringList();
+	keys.reserve(count);
 	for (auto i = 0; i != count; ++i) {
 		keys.push_back(kChunkPrefix + QString::number(i));
 	}
@@ -241,12 +392,30 @@ void FetchChunks(
 			return;
 		}
 		auto result = QString();
-		for (const auto &key : keys) {
+		result.reserve(count * kChunkSize);
+		for (auto i = 0; i != count; ++i) {
+			const auto key = keys[i];
 			if (!values.contains(key)) {
 				done(QString(), u"CHUNK_MISSING"_q);
 				return;
 			}
-			result += values.value(key).toString();
+			const auto value = values.value(key);
+			if (!value.isString()) {
+				done(QString(), u"BAD_CHUNK"_q);
+				return;
+			}
+			const auto chunk = value.toString();
+			if (chunk.isEmpty() || chunk.size() > kChunkSize) {
+				done(QString(), u"BAD_CHUNK"_q);
+				return;
+			} else if (i + 1 < count && chunk.size() != kChunkSize) {
+				done(QString(), u"BAD_CHUNK"_q);
+				return;
+			} else if (result.size() + chunk.size() > kMaxEncodedBytes) {
+				done(QString(), u"PAYLOAD_TOO_LARGE"_q);
+				return;
+			}
+			result += chunk;
 		}
 		done(result, QString());
 	});
@@ -278,15 +447,41 @@ void FetchCloudDate(
 }
 
 void Upload(not_null<Main::Session*> session, Done done) {
+	const auto presets = ReadPresets();
+	if (presets.size() > kMaxPresetCount) {
+		done(u"TOO_MANY_PRESETS"_q);
+		return;
+	} else if (!AreValidPresets(presets)) {
+		done(u"BAD_PAYLOAD"_q);
+		return;
+	}
 	const auto payload = QJsonObject{
 		{ u"v"_q, 1 },
 		{ u"settings"_q, CurrentSettings(Extera::Bool(u"exd_sync_keys"_q)) },
-		{ u"presets"_q, ReadPresets() },
+		{ u"presets"_q, presets },
 	};
-	const auto encoded = QString::fromLatin1(qCompress(
-		QJsonDocument(payload).toJson(QJsonDocument::Compact),
-		9).toBase64());
-	const auto count = (encoded.size() + kChunkSize - 1) / kChunkSize;
+	const auto json = QJsonDocument(payload).toJson(QJsonDocument::Compact);
+	if (json.size() > kMaxUncompressedBytes) {
+		done(u"PAYLOAD_TOO_LARGE"_q);
+		return;
+	}
+	const auto compressed = qCompress(json, 9);
+	if (compressed.size() > kMaxCompressedBytes) {
+		done(u"PAYLOAD_TOO_LARGE"_q);
+		return;
+	}
+	const auto encoded = QString::fromLatin1(compressed.toBase64());
+	const auto count = int((encoded.size() + kChunkSize - 1) / kChunkSize);
+	if (count <= 0) {
+		done(u"BAD_PAYLOAD"_q);
+		return;
+	} else if (count > kMaxChunkCount) {
+		done(u"TOO_MANY_CHUNKS"_q);
+		return;
+	} else if (encoded.size() > kMaxEncodedBytes) {
+		done(u"PAYLOAD_TOO_LARGE"_q);
+		return;
+	}
 	UploadChunks(session, encoded, 0, count, base::unixtime::now(), done);
 }
 
@@ -298,12 +493,23 @@ void Restore(not_null<Main::Session*> session, Done done) {
 			done(error);
 			return;
 		}
-		const auto count = values.value(kCountKey).toString().toInt();
-		if (count <= 0) {
+		const auto countString = values.value(kCountKey).toString();
+		auto countOk = false;
+		const auto count = countString.toInt(&countOk);
+		if (countString.isEmpty()) {
+			done(u"NO_BACKUP"_q);
+			return;
+		} else if (!countOk) {
+			done(u"BAD_PAYLOAD"_q);
+			return;
+		} else if (count <= 0) {
 			done(u"NO_BACKUP"_q);
 			return;
 		} else if (values.value(kEncodingKey).toString() != kEncoding) {
 			done(u"BAD_ENCODING"_q);
+			return;
+		} else if (count > kMaxChunkCount) {
+			done(u"TOO_MANY_CHUNKS"_q);
 			return;
 		}
 		FetchChunks(session, count, [=](QString payload, QString error) {
@@ -311,19 +517,38 @@ void Restore(not_null<Main::Session*> session, Done done) {
 				done(error);
 				return;
 			}
-			const auto json = qUncompress(
-				QByteArray::fromBase64(payload.toLatin1()));
-			const auto object = QJsonDocument::fromJson(json).object();
-			if (object.isEmpty()) {
+			auto compressed = QByteArray();
+			if (!DecodeBase64Payload(payload, &compressed)) {
 				done(u"BAD_PAYLOAD"_q);
 				return;
 			}
-			ApplySettings(object.value(u"settings"_q).toObject());
+			auto json = QByteArray();
+			if (!DecompressPayload(compressed, &json)) {
+				done(u"BAD_PAYLOAD"_q);
+				return;
+			}
+			auto settings = QJsonObject();
+			auto remote = QJsonObject();
+			if (!ParsePayload(json, &settings, &remote)) {
+				done(u"BAD_PAYLOAD"_q);
+				return;
+			}
+			if (remote.size() > kMaxPresetCount) {
+				done(u"TOO_MANY_PRESETS"_q);
+				return;
+			} else if (!AreValidPresets(remote)) {
+				done(u"BAD_PAYLOAD"_q);
+				return;
+			}
 			auto presets = ReadPresets();
-			const auto remote = object.value(u"presets"_q).toObject();
 			for (auto i = remote.begin(); i != remote.end(); ++i) {
 				presets.insert(i.key(), i.value());
 			}
+			if (presets.size() > kMaxPresetCount) {
+				done(u"TOO_MANY_PRESETS"_q);
+				return;
+			}
+			ApplySettings(settings);
 			WritePresets(presets);
 			done(QString());
 		});
@@ -387,7 +612,14 @@ QStringList Presets() {
 }
 
 void SavePreset(const QString &name) {
+	if (!IsValidPresetName(name)) {
+		return;
+	}
 	auto presets = ReadPresets();
+	if (presets.size() > kMaxPresetCount
+		|| (!presets.contains(name) && presets.size() >= kMaxPresetCount)) {
+		return;
+	}
 	presets.insert(name, CurrentSettings(false));
 	WritePresets(presets);
 	Extera::Config::Instance().setInt(
@@ -400,7 +632,11 @@ bool ApplyPreset(const QString &name) {
 	if (!presets.contains(name)) {
 		return false;
 	}
-	ApplySettings(presets.value(name).toObject());
+	const auto value = presets.value(name);
+	if (!value.isObject()) {
+		return false;
+	}
+	ApplySettings(value.toObject());
 	return true;
 }
 

@@ -8,6 +8,8 @@
 
 #include <QtCore/QRegularExpression>
 
+#include <vector>
+
 namespace Exd::Radar {
 namespace {
 
@@ -55,47 +57,100 @@ namespace {
 	return result;
 }
 
-[[nodiscard]] QStringList Words() {
-	auto result = QStringList();
-	const auto words = Extera::String(u"exd_radar_words"_q);
-	for (auto word : words.split(QRegularExpression(u"[,;\\n]"_q))) {
-		word = Normalize(word);
-		if (word.size() >= 3) {
-			result.push_back(word);
-		}
-	}
+[[nodiscard]] const QRegularExpression &WordSeparator() {
+	static const auto result = QRegularExpression(u"[,;\\n]"_q);
 	return result;
 }
 
-[[nodiscard]] QStringList Names(not_null<Main::Session*> session) {
-	auto result = QStringList();
-	if (!Extera::Bool(u"exd_radar_name"_q)) {
-		return result;
-	}
-	const auto self = session->user();
-	auto parts = QStringList{
-		self->firstName,
-		self->lastName,
-		self->username(),
-		self->name(),
-	};
-	for (const auto &username : self->usernames()) {
-		parts.push_back(username);
-	}
-	for (const auto &name : parts) {
-		const auto normalized = Normalize(name);
-		if (normalized.size() >= 3) {
-			result.push_back(normalized);
+[[nodiscard]] const QRegularExpression &TokenSeparator() {
+	static const auto result = QRegularExpression(
+		u"[\\s,.!?;:()\\[\\]{}\"'«»]+"_q);
+	return result;
+}
+
+// Parsed keyword and name lists are cached between calls and rebuilt only
+// when their raw inputs (config values or the current user's names) change.
+struct Cache {
+	QString wordsRaw;
+	QStringList words;
+
+	const Main::Session *session = nullptr;
+	QString firstName;
+	QString lastName;
+	QString username;
+	QString name;
+	std::vector<QString> usernames;
+	QStringList names;
+};
+
+[[nodiscard]] Cache &Cached() {
+	static auto result = Cache();
+	return result;
+}
+
+[[nodiscard]] const QStringList &Words() {
+	auto &cache = Cached();
+	const auto raw = Extera::String(u"exd_radar_words"_q);
+	if (cache.wordsRaw != raw) {
+		cache.wordsRaw = raw;
+		cache.words.clear();
+		for (auto word : raw.split(WordSeparator())) {
+			word = Normalize(word);
+			if (word.size() >= 3) {
+				cache.words.push_back(word);
+			}
 		}
 	}
-	result.removeDuplicates();
-	return result;
+	return cache.words;
+}
+
+[[nodiscard]] const QStringList &Names(not_null<Main::Session*> session) {
+	static const auto empty = QStringList();
+	if (!Extera::Bool(u"exd_radar_name"_q)) {
+		return empty;
+	}
+	auto &cache = Cached();
+	const auto self = session->user();
+	const auto username = self->username();
+	const auto &name = self->name();
+	const auto &usernames = self->usernames();
+	if (cache.session != session.get()
+		|| cache.firstName != self->firstName
+		|| cache.lastName != self->lastName
+		|| cache.username != username
+		|| cache.name != name
+		|| cache.usernames != usernames) {
+		cache.session = session.get();
+		cache.firstName = self->firstName;
+		cache.lastName = self->lastName;
+		cache.username = username;
+		cache.name = name;
+		cache.usernames = usernames;
+		auto parts = QStringList{
+			self->firstName,
+			self->lastName,
+			username,
+			name,
+		};
+		for (const auto &entry : usernames) {
+			parts.push_back(entry);
+		}
+		cache.names.clear();
+		for (const auto &part : parts) {
+			const auto normalized = Normalize(part);
+			if (normalized.size() >= 3) {
+				cache.names.push_back(normalized);
+			}
+		}
+		cache.names.removeDuplicates();
+	}
+	return cache.names;
 }
 
 [[nodiscard]] QStringList Tokens(const QString &text) {
 	auto result = QStringList();
 	for (const auto &part : text.split(
-			QRegularExpression(u"[\\s,.!?;:()\\[\\]{}\"'«»]+"_q),
+			TokenSeparator(),
 			Qt::SkipEmptyParts)) {
 		const auto normalized = Normalize(part);
 		if (!normalized.isEmpty()) {
@@ -123,7 +178,7 @@ bool Matches(not_null<HistoryItem*> item) {
 			return true;
 		}
 	}
-	const auto names = Names(&item->history()->session());
+	const auto &names = Names(&item->history()->session());
 	if (names.isEmpty()) {
 		return false;
 	}

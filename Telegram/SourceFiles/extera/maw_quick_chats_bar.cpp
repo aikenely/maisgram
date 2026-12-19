@@ -47,9 +47,23 @@ constexpr auto kKeyEnabled = "maw_quick_bar_enabled";
 constexpr auto kKeyShowNames = "maw_quick_bar_show_names";
 constexpr auto kKeyPeers = "maw_quick_bar_peers";
 
+struct QuickBarLayoutCache {
+	int width = 0;
+	int height = 0;
+	bool showNames = false;
+	bool nameHooked = false;
+	const void *fontData = nullptr;
+	int fontHeight = 0;
+	int hookGeneration = 0;
+	std::vector<uint64> peerIds;
+	std::vector<int> nameVersions;
+	bool valid = false;
+};
+
 struct QuickBarHoverState {
 	std::vector<Ui::Animations::Simple> anims;
 	std::vector<bool> lastHover;
+	QuickBarLayoutCache layout;
 };
 
 [[nodiscard]] std::unordered_map<const Widget*, QuickBarHoverState*> &QuickBarHoverMap() {
@@ -309,6 +323,9 @@ void Widget::rebuildEntries() {
 			_entries.push_back(std::move(entry));
 		}
 	}
+	// Entries are recreated with default rects, so lay them out even if the
+	// cached layout inputs match the previous state.
+	EnsureQuickBarHover(this)->layout.valid = false;
 	layoutEntries();
 }
 
@@ -319,6 +336,44 @@ QRect Widget::addButtonRect() const {
 
 void Widget::layoutEntries() {
 	const auto showNames = ShowNames();
+	const auto nameHooked = showNames
+		&& Extera::Plugins::HasUiHook(u"dialog_name"_q);
+	const auto hookGeneration = Extera::Plugins::UiHookGeneration();
+	const auto fontData = static_cast<const void*>(st::semiboldFont.get());
+	const auto fontHeight = st::semiboldFont->height;
+
+	// Layout depends on the widget size, style font, shown names and entry
+	// order. Skip re-measuring text while all of those stay unchanged.
+	auto &cache = EnsureQuickBarHover(this)->layout;
+	auto same = cache.valid
+		&& cache.width == width()
+		&& cache.height == height()
+		&& cache.showNames == showNames
+		&& cache.nameHooked == nameHooked
+		&& cache.fontData == fontData
+		&& cache.fontHeight == fontHeight
+		&& cache.hookGeneration == hookGeneration
+		&& cache.peerIds.size() == _entries.size();
+	if (same) {
+		for (auto i = 0; i < int(_entries.size()); ++i) {
+			const auto &entry = _entries[i];
+			if (cache.peerIds[i] != entry.peerId.value) {
+				same = false;
+				break;
+			}
+			const auto nameVersion = entry.peer
+				? entry.peer->nameVersion()
+				: 0;
+			if (showNames && cache.nameVersions[i] != nameVersion) {
+				same = false;
+				break;
+			}
+		}
+	}
+	if (same) {
+		return;
+	}
+
 	const auto pillH = showNames ? 38 : 36;
 	const auto top = (height() - pillH) / 2;
 	const auto padX = 10;
@@ -342,6 +397,24 @@ void Widget::layoutEntries() {
 	}
 	_contentWidth = x + padX;
 	clampScroll();
+
+	cache.valid = true;
+	cache.width = width();
+	cache.height = height();
+	cache.showNames = showNames;
+	cache.nameHooked = nameHooked;
+	cache.fontData = fontData;
+	cache.fontHeight = fontHeight;
+	cache.hookGeneration = hookGeneration;
+	cache.peerIds.clear();
+	cache.peerIds.reserve(_entries.size());
+	cache.nameVersions.clear();
+	cache.nameVersions.reserve(_entries.size());
+	for (const auto &entry : _entries) {
+		cache.peerIds.push_back(entry.peerId.value);
+		cache.nameVersions.push_back(
+			entry.peer ? entry.peer->nameVersion() : 0);
+	}
 }
 
 void Widget::clampScroll() {

@@ -3,7 +3,9 @@
 #include <QtCore/QHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QSet>
 
+#include <mutex>
 #include <set>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
@@ -455,7 +457,7 @@ void Config::load() {
 		}
 		_values.insert(u"maw_migrated_rail_ai_068"_q, true);
 	}
-	const auto features = old(u"ayu_features"_q, false);
+	const auto features = old(u"ayu_features"_q, true);
 	if (!_values.contains(u"migrated_ayu_keep_deleted"_q)) {
 		if (!_values.contains(u"ayu_keep_deleted"_q) && _values.contains(u"ayu_features"_q)) {
 			_values.insert(
@@ -464,18 +466,35 @@ void Config::load() {
 		}
 		_values.insert(u"migrated_ayu_keep_deleted"_q, true);
 	}
-	if (!_values.contains(u"ghost_read"_q)) {
-		const auto ghost = features && old(u"ayu_ghost"_q, false);
-		for (const auto &key : {
-				u"read"_q,
-				u"stories"_q,
-				u"online"_q,
-				u"typing"_q,
-				u"offline"_q }) {
-			_values.insert(
-				u"ghost_"_q + key,
-				ghost && old(u"ayu_ghost_"_q + key, true));
+	// Migrate legacy ghost keys once, and only for profiles that actually
+	// used them: fresh profiles should keep the Defaults() values.
+	if (!_values.contains(u"maw_migrated_ghost_07"_q)) {
+		const auto hasLegacyGhost = _values.contains(u"ayu_features"_q)
+			|| _values.contains(u"ayu_ghost"_q)
+			|| _values.contains(u"ayu_ghost_read"_q)
+			|| _values.contains(u"ayu_ghost_stories"_q)
+			|| _values.contains(u"ayu_ghost_online"_q)
+			|| _values.contains(u"ayu_ghost_typing"_q)
+			|| _values.contains(u"ayu_ghost_offline"_q);
+		const auto hasGhostSettings = _values.contains(u"ghost_read"_q)
+			|| _values.contains(u"ghost_stories"_q)
+			|| _values.contains(u"ghost_online"_q)
+			|| _values.contains(u"ghost_typing"_q)
+			|| _values.contains(u"ghost_offline"_q);
+		if (hasLegacyGhost && !hasGhostSettings) {
+			const auto ghost = features && old(u"ayu_ghost"_q, false);
+			for (const auto &key : {
+					u"read"_q,
+					u"stories"_q,
+					u"online"_q,
+					u"typing"_q,
+					u"offline"_q }) {
+				_values.insert(
+					u"ghost_"_q + key,
+					ghost && old(u"ayu_ghost_"_q + key, true));
+			}
 		}
+		_values.insert(u"maw_migrated_ghost_07"_q, true);
 	}
 	if (migrated || _values.size() != beforeCount) {
 		_saveTimer.callOnce(kSaveDelay);
@@ -843,16 +862,46 @@ bool GhostStories() {
 	return GhostOption(u"ghost_stories"_q);
 }
 
+namespace {
+
+constexpr auto kPeerListCacheLimit = 32;
+
+[[nodiscard]] QSet<QString> ParsePeerIds(const QString &raw) {
+	auto result = QSet<QString>();
+	const auto list = raw.split(',', Qt::SkipEmptyParts);
+	result.reserve(list.size());
+	for (const auto &item : list) {
+		result.insert(item);
+	}
+	return result;
+}
+
+[[nodiscard]] bool HasPeerId(const QString &key, uint64 peerId) {
+	const auto raw = String(key);
+	const auto id = QString::number(peerId);
+	// Keep tokens as strings so matching stays exactly equivalent to
+	// splitting on commas and looking for QString::number(peerId).
+	static auto mutex = std::mutex();
+	static auto cache = QHash<QString, QSet<QString>>();
+	const auto lock = std::lock_guard(mutex);
+	auto i = cache.find(raw);
+	if (i == cache.end()) {
+		if (cache.size() >= kPeerListCacheLimit) {
+			cache.erase(cache.constBegin());
+		}
+		i = cache.insert(raw, ParsePeerIds(raw));
+	}
+	return i->contains(id);
+}
+
+} // namespace
+
 bool KeepLocallyFor(uint64 peerId) {
-	return String(u"keep_locally_peers"_q).split(
-		',',
-		Qt::SkipEmptyParts).contains(QString::number(peerId));
+	return HasPeerId(u"keep_locally_peers"_q, peerId);
 }
 
 bool KeepUnread(uint64 peerId) {
-	return String(u"maw_keep_unread_peers"_q).split(
-		',',
-		Qt::SkipEmptyParts).contains(QString::number(peerId));
+	return HasPeerId(u"maw_keep_unread_peers"_q, peerId);
 }
 
 void SetKeepUnread(uint64 peerId, bool value) {

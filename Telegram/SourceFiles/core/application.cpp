@@ -584,9 +584,11 @@ void Application::run() {
 	refreshGlobalProxy(); // Depends on app settings being read.
 
 	if (const auto old = Local::oldSettingsVersion(); old < AppVersion) {
-		autoRegisterUrlScheme();
 		Platform::NewVersionLaunched(old);
 	}
+	// Register on every launch, not only after an app-version bump: existing
+	// tdata profiles at the current version must also learn mawgram://.
+	autoRegisterUrlScheme();
 
 	if (cAutoStart() && !Platform::AutostartSupported()) {
 		cSetAutoStart(false);

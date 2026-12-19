@@ -18,6 +18,8 @@
 #include <QtNetwork/QNetworkRequest>
 
 #include <array>
+#include <cstddef>
+#include <vector>
 
 namespace Extera {
 namespace {
@@ -104,6 +106,8 @@ QByteArray &ETag() {
 	return cWorkingDir() + u"tdata/extera_badges.json"_q;
 }
 
+void ResetBadgeLumaCache();
+
 [[nodiscard]] base::flat_set<uint64> ReadIds(const QJsonValue &value) {
 	auto result = base::flat_set<uint64>();
 	for (const auto &id : value.toArray()) {
@@ -138,6 +142,7 @@ bool Apply(const QByteArray &bytes) {
 		});
 	}
 	Data() = std::move(lists);
+	ResetBadgeLumaCache();
 	return true;
 }
 
@@ -215,6 +220,7 @@ bool ApplyOwn(const QByteArray &bytes) {
 		lists.trusted = std::move(trusted);
 	}
 	Own() = std::move(lists);
+	ResetBadgeLumaCache();
 	ChangesStream().fire({});
 	return true;
 }
@@ -285,6 +291,126 @@ struct BadgeScratchSlot {
 };
 
 constexpr auto kMaxBadgeScratchSlots = 4;
+
+// Light-theme badge painting renders the emoji into an offscreen image and
+// scans it for average luma to decide whether to tint it with the text color.
+// Memoize that decision per document id and render parameters. The cached
+// sampled pixels are compared before reuse, so a changed animation frame,
+// palette or DPR invalidates the cached decision exactly.
+struct BadgeLumaEntry {
+	uint64 documentId = 0;
+	QSize imageSize;
+	QRgb textColor = 0;
+	uint64 lastUsed = 0;
+	bool colorized = false;
+	bool light = false;
+	std::vector<QRgb> samples;
+};
+
+constexpr auto kMaxBadgeLumaEntries = 64;
+
+struct BadgeLumaCache {
+	std::vector<BadgeLumaEntry> entries;
+	uint64 tick = 0;
+};
+
+BadgeLumaCache &LumaCache() {
+	thread_local auto result = BadgeLumaCache();
+	return result;
+}
+
+void ResetBadgeLumaCache() {
+	auto &cache = LumaCache();
+	cache.entries.clear();
+	cache.tick = 0;
+}
+
+[[nodiscard]] bool HasSameSampledPixels(
+		const BadgeLumaEntry &entry,
+		const QImage &image) {
+	const auto width = image.width();
+	const auto height = image.height();
+	const auto count = std::size_t(((width + 1) / 2) * ((height + 1) / 2));
+	if (entry.samples.size() != count) {
+		return false;
+	}
+	auto index = std::size_t(0);
+	for (auto y = 0; y < height; y += 2) {
+		const auto line = reinterpret_cast<const QRgb*>(
+			image.constScanLine(y));
+		for (auto x = 0; x < width; x += 2) {
+			if (line[x] != entry.samples[index++]) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+[[nodiscard]] bool ScanBadgeLuma(
+		const QImage &image,
+		std::vector<QRgb> *samples) {
+	if (samples) {
+		const auto width = image.width();
+		const auto height = image.height();
+		samples->clear();
+		samples->reserve(
+			std::size_t(((width + 1) / 2) * ((height + 1) / 2)));
+	}
+	auto weight = 0.;
+	auto light = 0.;
+	for (auto y = 0; y < image.height(); y += 2) {
+		const auto line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+		for (auto x = 0; x < image.width(); x += 2) {
+			const auto pixel = line[x];
+			if (samples) {
+				samples->push_back(pixel);
+			}
+			const auto alpha = qAlpha(pixel);
+			if (alpha < 32) {
+				continue;
+			}
+			const auto factor = 255. / alpha;
+			const auto luma = (0.299 * qRed(pixel)
+				+ 0.587 * qGreen(pixel)
+				+ 0.114 * qBlue(pixel)) * factor / 255.;
+			weight += alpha;
+			light += luma * alpha;
+		}
+	}
+	return weight > 0. && (light / weight) > 0.8;
+}
+
+[[nodiscard]] BadgeLumaEntry *FindBadgeLumaEntry(
+		BadgeLumaCache &cache,
+		uint64 documentId,
+		QSize imageSize,
+		bool colorized,
+		QRgb textColor) {
+	for (auto &entry : cache.entries) {
+		if (entry.documentId == documentId
+			&& entry.imageSize == imageSize
+			&& entry.colorized == colorized
+			&& entry.textColor == textColor) {
+			return &entry;
+		}
+	}
+	return nullptr;
+}
+
+[[nodiscard]] BadgeLumaEntry &NewBadgeLumaEntry(BadgeLumaCache &cache) {
+	if (cache.entries.size() >= kMaxBadgeLumaEntries) {
+		auto oldest = &cache.entries.front();
+		for (auto &entry : cache.entries) {
+			if (entry.lastUsed < oldest->lastUsed) {
+				oldest = &entry;
+			}
+		}
+		return *oldest;
+	}
+	cache.entries.emplace_back();
+	return cache.entries.back();
+}
 
 void RefreshOwnFromRepo(QNetworkAccessManager *manager, bool fresh) {
 	auto request = FileRequest(u"badges.json"_q, fresh);
@@ -385,6 +511,7 @@ void PaintBadgeEmoji(
 				slot.image = QImage();
 			}
 		}
+		ResetBadgeLumaCache();
 		emoji->paint(p, context);
 		return;
 	}
@@ -442,25 +569,42 @@ void PaintBadgeEmoji(
 	emoji->paint(q, copy);
 	q.end();
 
-	auto weight = 0.;
-	auto light = 0.;
-	for (auto y = 0; y < image.height(); y += 2) {
-		const auto line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
-		for (auto x = 0; x < image.width(); x += 2) {
-			const auto pixel = line[x];
-			const auto alpha = qAlpha(pixel);
-			if (alpha < 32) {
-				continue;
-			}
-			const auto factor = 255. / alpha;
-			const auto luma = (0.299 * qRed(pixel)
-				+ 0.587 * qGreen(pixel)
-				+ 0.114 * qBlue(pixel)) * factor / 255.;
-			weight += alpha;
-			light += luma * alpha;
+	const auto documentId = uint64(emoji->entityData().toULongLong());
+	const auto colorized = copy.internal.colorized;
+	const auto textColor = colorized
+		? QColor(context.textColor).rgba()
+		: QRgb(0);
+	auto *cache = documentId ? &LumaCache() : nullptr;
+	auto *entry = cache
+		? FindBadgeLumaEntry(
+			*cache,
+			documentId,
+			image.size(),
+			colorized,
+			textColor)
+		: nullptr;
+
+	auto tinted = false;
+	if (entry && HasSameSampledPixels(*entry, image)) {
+		entry->lastUsed = ++cache->tick;
+		tinted = entry->light;
+	} else {
+		if (cache && !entry) {
+			entry = &NewBadgeLumaEntry(*cache);
+			entry->documentId = documentId;
+			entry->imageSize = image.size();
+			entry->colorized = colorized;
+			entry->textColor = textColor;
+		}
+		if (entry) {
+			entry->light = ScanBadgeLuma(image, &entry->samples);
+			entry->lastUsed = ++cache->tick;
+			tinted = entry->light;
+		} else {
+			tinted = ScanBadgeLuma(image, nullptr);
 		}
 	}
-	if (weight > 0. && (light / weight) > 0.8) {
+	if (tinted) {
 		q.begin(&image);
 		q.setCompositionMode(QPainter::CompositionMode_SourceIn);
 		const auto color = QColor(context.textColor);

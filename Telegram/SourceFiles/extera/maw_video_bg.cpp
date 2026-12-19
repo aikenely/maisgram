@@ -690,6 +690,19 @@ private:
 		bool flipH = false;
 	};
 
+	[[nodiscard]] static bool processedMatches(
+			const ProcessedSlot &slot,
+			uint64_t frameSeq,
+			int blurPx,
+			int satPercent,
+			bool flipH) {
+		return !slot.image.isNull()
+			&& slot.frameSeq == frameSeq
+			&& slot.blurPx == blurPx
+			&& slot.sat == satPercent
+			&& slot.flipH == flipH;
+	}
+
 	struct PaintTarget {
 		QPointer<QWidget> widget;
 		uint64_t lastSeenSeq = 0;
@@ -942,7 +955,24 @@ private:
 					if (wantBlur <= 0 && wantSat == 100 && !wantFlip) {
 						continue;
 					}
-					ready[i].image = ProcessFrame(img, wantBlur, wantSat, wantFlip);
+					// Both slots may request the same processed frame (for
+					// example when normal and force-blur surfaces share the
+					// same blur). QImage is implicitly shared, so reuse the
+					// first result instead of running ProcessFrame twice.
+					auto reused = false;
+					for (auto j = 0; j != i; ++j) {
+						if (!ready[j].image.isNull()
+							&& ready[j].blurPx == wantBlur
+							&& ready[j].sat == wantSat
+							&& ready[j].flipH == wantFlip) {
+							ready[i].image = ready[j].image;
+							reused = true;
+							break;
+						}
+					}
+					if (!reused) {
+						ready[i].image = ProcessFrame(img, wantBlur, wantSat, wantFlip);
+					}
 					ready[i].blurPx = wantBlur;
 					ready[i].sat = wantSat;
 					ready[i].flipH = wantFlip;
@@ -1018,12 +1048,16 @@ private:
 			if (_currentFrame.isNull()) {
 				return QImage();
 			}
-			const auto &slot = _processedSlots[slotIndex];
-			if (!slot.image.isNull()
-				&& slot.frameSeq == _frameSeq
-				&& slot.blurPx == blurPx
-				&& slot.sat == satPercent
-				&& slot.flipH == flipH) {
+			auto &slot = _processedSlots[slotIndex];
+			if (processedMatches(slot, _frameSeq, blurPx, satPercent, flipH)) {
+				return slot.image;
+			}
+			// The other slot may already hold the identical processed frame
+			// (both slots can request the same parameters). Reuse it instead
+			// of computing the same blur/saturation again on this frame.
+			auto &other = _processedSlots[(slotIndex == 0) ? 1 : 0];
+			if (processedMatches(other, _frameSeq, blurPx, satPercent, flipH)) {
+				slot = other;
 				return slot.image;
 			}
 			raw = _currentFrame;

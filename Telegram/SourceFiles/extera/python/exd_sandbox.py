@@ -403,11 +403,48 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
     ) if r and home)
     blocked_suffixes = (".pyd", ".so", ".dll", ".dylib", ".exe", ".com", ".scr", ".bat", ".cmd", ".ps1",
                         ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msi", ".msc", ".lnk", ".pif",
-                        ".hta", ".cpl", ".reg", ".sh", ".command", ".app", ".pth")
+                        ".hta", ".cpl", ".reg", ".sh", ".command", ".app", ".pth",
+                        ".py", ".pyc", ".pyo", ".pyw")
     source_exts = (".plugin", ".py", ".pyc", ".elyx", ".eaf", ".zip")
     sealed = {"nt", "posix", "_thread", "_uuid", "winreg", "_winreg", "_winapi", "msvcrt", "_overlapped",
               "pwd", "grp", "cffi", "_cffi_backend", "_imp", "PIL._imaging", "_socket",
               "_posixsubprocess", "_tkinter", "_io", "ctypes", "_ctypes", "dev_server", "exd_sandbox"}
+
+    # Top-level entries of the files directory that belong to MawGram, to shared
+    # plugin services or to the Python runtime. They are never plugin-owned even
+    # when the plugin id is a substring of their name (for example "plugin",
+    # "plug" or "deps" inside "plugin_deps"). plugin_deps and elyx_local_libs
+    # are Python import roots, so a name match there would let a plugin plant
+    # code that another plugin imports and executes.
+    reserved_files_names = {
+        "plugins", "settings", "tdata", "tupdates", "modules", "python", "python3", "python311",
+        "python312", "python313", "debuglogs", "exd_crashes", "tgws-lib", "plugin_deps",
+        "plugin_home", "plugin_tmp", "plugin_cache", "plugin_images", "plugin_videos",
+        "plugin_audios", "plugin_documents", "elyx_local_libs", "ai_ports", "plugin_guard",
+        "starting.lock", "plugin_hang.lock", "log.txt", "extera_config.json", "exd_install.conf",
+        "exd_fuzz.txt", "exd_test.enable", "data", "data_config", "templates", "test_evidence",
+        "testing", "__pycache__", "sitecustomize.py", "usercustomize.py",
+    }
+
+    def top_entry(root):
+        if root and _sw(root, files_root + sep):
+            rel = root[_len(files_root) + 1:]
+            cut = _find(rel, sep)
+            return _lower(rel[:cut] if cut >= 0 else rel)
+        return ""
+
+    for known_root in (plugins_root, settings_root, tdata_root, deps_root, fake_home, tmp_root,
+                       sdk_root, runtime_root, app_root, absolute(sys.prefix), absolute(sys.base_prefix)):
+        entry = top_entry(known_root)
+        if entry:
+            _sadd(reserved_files_names, entry)
+
+    # Import roots that must stay read-only for plugins regardless of their name.
+    protected_write_roots = tuple(root for root in (
+        deps_root,
+        absolute(os.path.join(files_dir, "elyx_local_libs")),
+        absolute(os.path.join(files_dir, "ai_ports")),
+    ) if root)
 
     # State
     state_path = os.path.join(settings_dir, "_sandbox.json")
@@ -645,8 +682,36 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
 
     def owned_name(plugin_id, name):
         key = _join("", [c for c in _lower(plugin_id) if ("a" <= c <= "z") or ("0" <= c <= "9")])
-        flat = _join("", [c for c in _lower(name) if ("a" <= c <= "z") or ("0" <= c <= "9")])
-        return _len(key) >= 3 and key in flat
+        if _len(key) < 3:
+            return False
+        low = _lower(name)
+        plain = _rstrip(_split(low, ":")[0], ". ") if win else low
+        if low in reserved_files_names or plain in reserved_files_names:
+            return False
+        # Match whole alphanumeric tokens instead of an arbitrary substring.
+        # A plugin owns "myplugin", "myplugin_data" or "my_plugin-cache", but
+        # not "xmypluginy" or "plugindeps" just because the id occurs inside.
+        tokens = []
+        current = []
+        for ch in plain:
+            if ("a" <= ch <= "z") or ("0" <= ch <= "9"):
+                _append(current, ch)
+            elif current:
+                _append(tokens, _join("", current))
+                current = []
+        if current:
+            _append(tokens, _join("", current))
+        if not tokens:
+            return False
+        for start in _range(_len(tokens)):
+            part = ""
+            for end in _range(start, _len(tokens)):
+                part = part + tokens[end]
+                if part == key:
+                    return True
+                if _len(part) >= _len(key) and (_sw(part, key) or _ew(part, key)):
+                    return True
+        return False
 
     def own_source(plugin_id, path):
         key = plugins_root + sep + norm(plugin_id)
@@ -670,6 +735,9 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
             plain = _rstrip(_split(name, ":")[0], ". ")
             for suffix in blocked_suffixes:
                 if _ew(plain, suffix):
+                    return "hard"
+            for root in protected_write_roots:
+                if inside(path, root):
                     return "hard"
         for root in own_paths(plugin_id) + shared_rw:
             if root and inside(path, root):
@@ -714,7 +782,10 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
             return "allow"
         if inside(path, files_root):
             rest = [p for p in _split(path[_len(files_root):], sep) if p]
-            if rest and owned_name(plugin_id, rest[0]):
+            # Only a directory (existing or new) can be plugin-owned: an
+            # existing top-level file belongs to the application (the old
+            # layout keeps the executable and runtime next to the plugins).
+            if rest and owned_name(plugin_id, rest[0]) and not is_file(files_root + sep + rest[0]):
                 return "allow"
             if not write and _len(rest) > 1 and rest[0] == "elyx_local_libs" and rest[1] == norm(plugin_id):
                 return "allow"

@@ -296,7 +296,7 @@ void Apply() {
 
 void MakeDefaultClient() {
 #ifdef Q_OS_WIN
-	for (const auto protocol : { L"tg", L"tonsite", L"ton" }) {
+	for (const auto protocol : { L"tg", L"mawgram", L"tonsite", L"ton" }) {
 		const auto path = std::wstring(
 			L"Software\\Microsoft\\Windows\\Shell\\Associations\\"
 			L"UrlAssociations\\") + protocol + L"\\UserChoice";

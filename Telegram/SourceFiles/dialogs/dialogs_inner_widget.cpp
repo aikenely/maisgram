@@ -1715,7 +1715,17 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 				? _shownList->getRow(_exdHoverKey)
 				: nullptr;
 			if (target && _exdHoverTargetOpacity > 0.) {
-				_exdHoverTargetRect = exdRowHighlightRect(target, fullWidth);
+				const auto rect = exdRowHighlightRect(target, fullWidth);
+				if (rect != _exdHoverTargetRect) {
+					// The row moved because of a new message/reorder while the
+					// hover pill was animating. Snap to the new target and
+					// repaint the whole widget, otherwise the previous pill
+					// pixels outside start|newTarget are left behind.
+					_exdHoverTargetRect = rect;
+					_exdHoverStartRect = rect;
+					_exdHoverAnimation.stop();
+					update();
+				}
 			}
 			const auto hoverOpacity = exdHoverCurrentOpacity();
 			if (hoverOpacity > 0.) {
