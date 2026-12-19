@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/tabs/info_profile_tabs_host.h"
 
+#include "extera/maw_glass.h"
 #include "info/profile/tabs/info_profile_tabs_strip.h"
 #include "info/profile/tabs/adapters/info_profile_tab_media.h"
 #include "apiwrap.h"
@@ -752,7 +753,9 @@ void TabsHost::paintEvent(QPaintEvent *e) {
 	if (!_slideAnimation) {
 		return;
 	}
-	p.fillRect(_slideRect, st::windowBg);
+	if (!Maw::Glass::Enabled() && !Maw::Glass::Md3ExpressiveMode()) {
+		p.fillRect(_slideRect, st::windowBg);
+	}
 	_slideAnimation->paintFrame(
 		p,
 		_slideRect.x(),

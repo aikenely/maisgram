@@ -298,6 +298,7 @@ void QuickRow::addButton(
 	button->setAttribute(Qt::WA_TransparentForMouseEvents);
 	button->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(button);
+		p.fillRect(button->rect(), _st.itemBg);
 		if (_hovered == index || _pressed == index) {
 			auto hq = PainterHighQualityEnabler(p);
 			p.setPen(Qt::NoPen);
@@ -350,6 +351,7 @@ int QuickRow::contentHeight() const {
 
 void QuickRow::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
+	p.fillRect(e->rect(), _st.itemBg);
 	const auto &divider = st::expandedMenuSeparator;
 	p.fillRect(
 		divider.padding.left(),

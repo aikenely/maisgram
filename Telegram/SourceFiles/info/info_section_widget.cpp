@@ -107,17 +107,15 @@ void SectionWidget::paintEvent(QPaintEvent *e) {
 	Window::SectionWidget::paintEvent(e);
 	if (!animatingShow()) {
 		QPainter p(this);
-		if (Maw::Glass::Enabled()) {
-			Maw::Glass::PaintGlassPanel(p, this, QRectF(rect()), 0., -1., QColor(), false);
-		} else if (Maw::Glass::Md3ExpressiveMode()) {
+		if (Maw::Glass::Md3ExpressiveMode()) {
 			const auto pal = style::CurrentMd3Palette(
 				Window::Theme::IsNightMode());
 			p.fillRect(e->rect(), pal.surface);
-			p.save();
-			p.setClipRect(e->rect());
-			Maw::Glass::PaintMd3eDecorations(p, rect(), true);
-			p.restore();
 		} else {
+			// ContentWidget paints the glass panel for the section. Painting
+			// another glass panel here stacks its wallpaper and tint under
+			// the content and the profile top bar, which shows up as dark
+			// dirty bands. Keep only an opaque readable fallback behind them.
 			p.fillRect(e->rect(), st::windowBg);
 		}
 	}
