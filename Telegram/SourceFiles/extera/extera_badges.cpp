@@ -1,4 +1,5 @@
 #include "extera/extera_badges.h"
+#include "extera/maw_margygram.h"
 #include "extera/maw_optimization.h"
 #include "ui/text/text_custom_emoji.h"
 #include "window/themes/window_theme.h"
@@ -651,7 +652,9 @@ void RefreshBadges() {
 }
 
 rpl::producer<> BadgesChanges() {
-	return ChangesStream().events();
+	return rpl::merge(
+		ChangesStream().events(),
+		Maw::Margy::BadgesChanges());
 }
 
 BadgeKind BadgeKindFor(not_null<PeerData*> peer) {

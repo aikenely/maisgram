@@ -44,6 +44,7 @@ enum class BadgeType : uchar {
 	Fake = 0x10,
 	Direct = 0x20,
 	Trusted = 0x40,
+	Margy = 0x80,
 };
 inline constexpr bool is_flag_type(BadgeType) { return true; }
 
@@ -53,6 +54,7 @@ public:
 		BadgeType badge = BadgeType::None;
 		EmojiStatusId emojiStatusId;
 		DocumentId exdSecond = 0;
+		PeerId margyPeerId = 0;
 
 		friend inline bool operator==(Content, Content) = default;
 	};

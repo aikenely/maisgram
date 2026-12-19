@@ -230,10 +230,11 @@ void Start() {
 		}
 	};
 	watchAccounts();
-	QObject::connect(
-		QGuiApplication::instance(),
-		&QGuiApplication::applicationStateChanged,
-		QGuiApplication::instance(),
+	if (const auto app = qobject_cast<QGuiApplication*>(QGuiApplication::instance())) {
+		QObject::connect(
+			app,
+			&QGuiApplication::applicationStateChanged,
+			app,
 		[](Qt::ApplicationState state) {
 			if (state != Qt::ApplicationActive) {
 				return;
@@ -242,7 +243,8 @@ void Start() {
 			for (const auto &entry : watched) {
 				Refresh(entry.first, true);
 			}
-		});
+			});
+	}
 	Core::App().domain().accountsChanges(
 	) | rpl::on_next([=] {
 		watchAccounts();

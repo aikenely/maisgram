@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/unread_badge.h"
 
 #include "extera/extera_badges.h"
+#include "extera/maw_margygram.h"
 #include "extera/extera_plugin_trust.h"
 #include "extera/extera_plugins_ui.h"
 
@@ -260,11 +261,64 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 	const auto extera = (allowed && !trusted)
 		? Extera::BadgeEmoji(descriptor.peer)
 		: DocumentId();
-	if (!extera && !trusted) {
+	const auto margyBadge = Maw::Margy::PrimaryBadgeFor(descriptor.peer);
+	const auto streakDays = descriptor.peer->isUser()
+		? Maw::Margy::StreakDays(peerToUser(descriptor.peer->id).bare)
+		: 0;
+	if (!extera && !trusted && !margyBadge && !streakDays) {
 		if (_exteraStatus) {
 			_exteraStatus->painted = false;
 		}
 		return drawGetWidthInner(p, std::move(descriptor));
+	}
+	if (!extera && !trusted && (margyBadge || streakDays)) {
+		if (_exteraStatus) {
+			_exteraStatus->painted = false;
+		}
+		auto copy = descriptor;
+		const auto size = Ui::Text::AdjustCustomEmojiSize(st::emojiSize);
+		const auto badgeW = margyBadge ? size : 0;
+		const auto flameW = streakDays ? (size + style::ConvertScale(14)) : 0;
+		const auto reserve = badgeW
+			+ (badgeW && flameW ? style::ConvertScale(3) : 0)
+			+ flameW
+			+ style::ConvertScale(4)
+			+ st::normalFont->spacew;
+		const auto innerWidth = std::max(
+			descriptor.rectForName.width() - reserve,
+			0);
+		descriptor.rectForName.setWidth(innerWidth);
+		const auto result = drawGetWidthInner(p, std::move(descriptor));
+		const auto gap = (result ? style::ConvertScale(4) : 0)
+			+ st::normalFont->spacew;
+		auto x = copy.rectForName.x()
+			+ std::min(copy.nameWidth, innerWidth - result)
+			+ result
+			+ gap;
+		const auto y = copy.rectForName.y()
+			+ (st::emojiSize - size) / 2;
+		auto added = 0;
+		if (margyBadge) {
+			Maw::Margy::PaintBadge(
+				p,
+				QRectF(x, y, size, size),
+				*margyBadge);
+			x += size;
+			added += size;
+		}
+		if (streakDays) {
+			if (margyBadge) {
+				const auto sep = style::ConvertScale(3);
+				x += sep;
+				added += sep;
+			}
+			Maw::Margy::PaintStreakFlame(
+				p,
+				QRectF(x, y, flameW, size),
+				streakDays);
+			added += flameW;
+		}
+		return result + gap + added;
 	}
 	auto copy = descriptor;
 	const auto size = Ui::Text::AdjustCustomEmojiSize(st::emojiSize);
@@ -275,8 +329,10 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 		? Extera::BadgeSecondEmoji(descriptor.peer)
 		: DocumentId();
 	const auto secondGap = style::ConvertScale(2);
+	const auto margyReserve = margyBadge ? (size + secondGap) : 0;
 	const auto reserve = own
 		+ (second ? (own + secondGap) : 0)
+		+ margyReserve
 		+ style::ConvertScale(4)
 		+ st::normalFont->spacew;
 	const auto innerWidth = std::max(
@@ -311,7 +367,14 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 		if (_exteraStatus2) {
 			_exteraStatus2->painted = false;
 		}
-		return result + gap + first;
+		auto added = first;
+		if (margyBadge) {
+			const auto mx = copy.rectForName.x() + copy.nameWidth + first + secondGap;
+			const auto my = copy.rectForName.y() + (st::emojiSize - size) / 2;
+			Maw::Margy::PaintBadge(p, QRectF(mx, my, size, size), *margyBadge);
+			added += secondGap + size;
+		}
+		return result + gap + added;
 	}
 	copy.nameWidth += first + secondGap;
 	return result + gap + first + secondGap + drawEmojiStatus(

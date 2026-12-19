@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "extera/extera_config.h"
 #include "extera/extera_emoji.h"
 #include "extera/extera_utils.h"
+#include "extera/maw_margygram.h"
 
 #include "api/api_premium.h"
 #include "api/api_sensitive_content.h"
@@ -4842,8 +4843,15 @@ void HistoryItem::detectTextLinks(
 
 void HistoryItem::setText(TextWithEntities textWithEntities) {
 	Extera::FilterZalgo(textWithEntities);
+	Maw::Margy::DecodeMarkup(textWithEntities);
 	Extera::DetectPeerIds(textWithEntities);
 	Extera::ApplyLocalPremiumEmoji(this, textWithEntities);
+	if (_history->peer->isUser() && isRegular() && !isService()) {
+		Maw::Margy::RecordStreakMessage(
+			peerToUser(_history->peer->id).bare,
+			date(),
+			out());
+	}
 	detectTextLinks(textWithEntities);
 	setTextValue((_media && _media->consumeMessageText(textWithEntities))
 		? TextWithEntities()

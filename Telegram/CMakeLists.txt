@@ -2024,6 +2024,8 @@ PRIVATE
     extera/maw_onboarding.h
     extera/maw_presets_store.cpp
     extera/maw_presets_store.h
+    extera/maw_margygram.cpp
+    extera/maw_margygram.h
     extera/exd_cats_on_composer.cpp
     extera/exd_cats_on_composer.h
     extera/exd_crash_log.cpp

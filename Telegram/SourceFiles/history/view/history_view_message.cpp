@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "extera/extera_feed.h"
 #include "extera/extera_badges.h"
+#include "extera/maw_margygram.h"
 
 #include "extera/extera_config.h"
 #include "extera/extera_streamer.h"
@@ -2625,13 +2626,20 @@ void Message::paintFromName(
 		? Extera::BadgeSecondEmoji(from)
 		: DocumentId();
 	const auto exdSecondGap = style::ConvertScale(2);
-	const auto exdWidth = _exdBadgeStatus
+	const auto margyBadge = from
+		? Maw::Margy::PrimaryBadgeFor(from)
+		: std::nullopt;
+	const auto margySize = Ui::Text::AdjustCustomEmojiSize(st::emojiSize);
+	const auto margyWidth = margyBadge
+		? (margySize + (_exdBadgeStatus ? exdSecondGap : exdGap))
+		: 0;
+	const auto exdWidth = (_exdBadgeStatus
 		? (st::dialogsPremiumIcon.icon.width()
 			+ exdGap
 			+ (exdSecond
 				? (st::dialogsPremiumIcon.icon.width() + exdSecondGap)
 				: 0))
-		: 0;
+		: 0) + margyWidth;
 	const auto via = item->Get<HistoryMessageVia>();
 	const auto viaShown = via && !displayForwardedFrom() && via->width;
 	const auto viaSkipWidth = viaShown
@@ -2644,8 +2652,9 @@ void Message::paintFromName(
 			: availableWidth) - viaSkipWidth,
 		0);
 	if (exdWidth && availableWidth > (statusWidth + exdWidth)) {
-		const auto x = availableLeft;
+		auto x = availableLeft;
 		const auto y = trect.top();
+		if (_exdBadgeStatus) {
 		const auto id = from ? Extera::BadgeEmoji(from) : DocumentId();
 		if (_exdBadgeId != id || !_exdBadgeStatus->custom) {
 			const auto that = const_cast<Message*>(this);
@@ -2695,6 +2704,14 @@ void Message::paintFromName(
 					y + _exdBadgeStatus->skip),
 				.paused = context.paused || On(PowerSaving::kEmojiStatus),
 			});
+		}
+			x += st::dialogsPremiumIcon.icon.width()
+				+ (exdSecond ? (st::dialogsPremiumIcon.icon.width() + exdSecondGap) : 0)
+				+ exdSecondGap;
+		}
+		if (margyBadge) {
+			const auto my = y + (st::msgNameFont->height - margySize) / 2.;
+			Maw::Margy::PaintBadge(p, QRectF(x, my, margySize, margySize), *margyBadge);
 		}
 		availableLeft += exdWidth;
 		availableWidth -= exdWidth;

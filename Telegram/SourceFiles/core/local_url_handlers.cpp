@@ -2654,6 +2654,13 @@ QString TryConvertUrlToLocal(QString url) {
 	// MawGram's own scheme is registered with Windows/desktop so browser
 	// links never fight with an installed Telegram for tg://. Internally all
 	// existing handlers and the settings router continue to use tg://.
+	if (url.startsWith(u"margybtn://"_q, Qt::CaseInsensitive)) {
+		const auto uPos = url.indexOf(u"&u="_q);
+		if (uPos > 0) {
+			return TryConvertUrlToLocal(url.mid(uPos + 3));
+		}
+		return QString();
+	}
 	static const auto kMawScheme = u"mawgram://"_q;
 	if (url.startsWith(kMawScheme, Qt::CaseInsensitive)) {
 		return u"tg://"_q + url.mid(kMawScheme.size());

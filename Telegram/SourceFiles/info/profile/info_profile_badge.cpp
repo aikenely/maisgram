@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_badge.h"
 
 #include "extera/extera_badges.h"
+#include "extera/maw_margygram.h"
 #include "extera/extera_plugin_trust.h"
 #include "extera/extera_plugins_ui.h"
 
@@ -106,6 +107,8 @@ void Badge::setContent(Content content) {
 			return tr::lng_direct_badge(tr::now);
 		case BadgeType::Trusted:
 			return tr::lng_exd_trusted_sources(tr::now);
+		case BadgeType::Margy:
+			return u"MargyGram"_q;
 		}
 		Unexpected("badge type");
 	}());
@@ -153,10 +156,20 @@ void Badge::setContent(Content content) {
 					sizeTag()),
 				std::max(_customStatusLoopsLimit, 1));
 		}
-		const auto width = emoji
+		const auto margyBadge = _content.margyPeerId
+			? Maw::Margy::PrimaryBadgeForPeerId(_content.margyPeerId)
+			: std::nullopt;
+		const auto margySize = margyBadge
+			? std::max(emoji, style.premium.height())
+			: 0;
+		const auto baseWidth = emoji
 			+ (_exdSecond ? (emoji + secondGap) : 0)
 			+ (icon ? icon->width() : 0);
-		const auto height = std::max(emoji, icon ? icon->height() : 0);
+		const auto width = baseWidth
+			+ (margySize ? (secondGap + margySize) : 0);
+		const auto height = std::max(
+			std::max(emoji, icon ? icon->height() : 0),
+			margySize);
 		_view->resize(width, height);
 		_view->paintRequest(
 		) | rpl::on_next([=, check = _view.data()]{
@@ -207,6 +220,33 @@ void Badge::setContent(Content content) {
 					}
 				}
 			}
+			if (margyBadge && margySize > 0) {
+				auto p = QPainter(check);
+				const auto inner = margySize * 0.88;
+				const auto mx = baseWidth + secondGap + (margySize - inner) / 2.;
+				const auto my = (check->height() - inner) / 2.;
+				Maw::Margy::PaintBadge(p, QRectF(mx, my, inner, inner), *margyBadge);
+			}
+		}, _view->lifetime());
+	} break;
+	case BadgeType::Margy: {
+		const auto margyBadge = _content.margyPeerId
+			? Maw::Margy::PrimaryBadgeForPeerId(_content.margyPeerId)
+			: std::nullopt;
+		const auto &style = st();
+		const auto size = std::max(
+			style.premium.width(),
+			style.premium.height());
+		_view->resize(size, size);
+		_view->paintRequest(
+		) | rpl::on_next([=, badge = _view.data()] {
+			if (!margyBadge) {
+				return;
+			}
+			auto p = QPainter(badge);
+			const auto inner = size * 0.88;
+			const auto shift = (size - inner) / 2.;
+			Maw::Margy::PaintBadge(p, QRectF(shift, shift, inner, inner), *margyBadge);
 		}, _view->lifetime());
 	} break;
 	case BadgeType::Trusted: {
@@ -298,7 +338,8 @@ void Badge::move(int left, int top, int bottom) {
 			|| _content.badge == BadgeType::Verified);
 	const auto fake = !_emojiStatus
 		&& !star
-		&& (_content.badge != BadgeType::Trusted);
+		&& (_content.badge != BadgeType::Trusted)
+		&& (_content.badge != BadgeType::Margy);
 	const auto skip = fake ? 0 : style.position.x();
 	const auto badgeLeft = left + skip;
 	const auto badgeTop = top
@@ -351,25 +392,31 @@ rpl::producer<Badge::Content> VerifiedContentForPeer(
 	) | rpl::map([=](BadgeType badge, auto) {
 		const auto extera = Extera::BadgeEmoji(peer);
 		const auto trusted = Extera::PluginTrust::IsTrustedChannel(peer);
+		const auto margyPid = Maw::Margy::HasBadge(peer) ? peer->id : PeerId(0);
 		if (badge != BadgeType::Verified) {
 			if (trusted) {
 				if (const auto emoji = Extera::PluginTrust::TrustedEmoji()) {
 					return Badge::Content{
 						BadgeType::Premium,
 						EmojiStatusId{ .documentId = emoji },
+						0,
+						margyPid,
 					};
 				}
-				return Badge::Content{ BadgeType::Trusted };
+				return Badge::Content{ BadgeType::Trusted, {}, 0, margyPid };
 			} else if (extera) {
 				return Badge::Content{
 					BadgeType::Premium,
 					EmojiStatusId{ .documentId = extera },
 					Extera::BadgeSecondEmoji(peer),
+					margyPid,
 				};
+			} else if (margyPid) {
+				return Badge::Content{ BadgeType::Margy, {}, 0, margyPid };
 			}
 			badge = BadgeType::None;
 		}
-		return Badge::Content{ badge };
+		return Badge::Content{ badge, {}, 0, margyPid };
 	});
 }
 

@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_extera.h"
 
 #include "extera/extera_badges.h"
+#include "extera/maw_margygram.h"
 #include "extera/extera_plugin_trust.h"
 #include "extera/extera_supporter_gifts.h"
 #include "info/peer_gifts/info_peer_gifts_supporter.h"
@@ -489,6 +490,13 @@ TopBar::TopBar(
 , _backToggles(std::move(descriptor.backToggles)) {
 	setObjectName(u"profileTopBar"_q);
 	_peer->updateFull();
+	if (_peer->isUser()) {
+		const auto margyUid = peerToUser(_peer->id).bare;
+		Maw::Margy::RequestProfile(margyUid);
+		Maw::Margy::ProfileChanges()
+		| rpl::filter([=](uint64 id) { return id == margyUid; })
+		| rpl::on_next([=] { update(); }, lifetime());
+	}
 	_communityEffect = (_source == Source::Community);
 	if (const auto broadcast = _peer->monoforumBroadcast()) {
 		broadcast->updateFull();
@@ -3072,6 +3080,27 @@ void TopBar::paintEvent(QPaintEvent *e) {
 			p.drawImage(x, y, _cachedGradient);
 		} else {
 			p.drawImage(x, y, _cachedGradient);
+		}
+	}
+	if (_peer->isUser()) {
+		const auto margyUid = peerToUser(_peer->id).bare;
+		if (!Maw::Margy::ProfileBannerFor(margyUid).isNull()
+			|| Maw::Margy::ProfileGradientFor(margyUid)) {
+			if (clipTouchesRoundedCorners(clipBounds)) {
+				if (_cachedClipPath.isEmpty()) {
+					const auto radius = st::boxRadius;
+					_cachedClipPath.addRoundedRect(
+						rect() + QMargins{ 0, 0, 0, radius + 1 },
+						radius,
+						radius);
+				}
+				p.save();
+				p.setClipPath(_cachedClipPath);
+				Maw::Margy::PaintProfileBackdrop(p, rect(), margyUid, false);
+				p.restore();
+			} else {
+				Maw::Margy::PaintProfileBackdrop(p, rect(), margyUid, false);
+			}
 		}
 	}
 	if (_patternEmoji && _patternEmoji->ready()) {

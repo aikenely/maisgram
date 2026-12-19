@@ -362,6 +362,18 @@ constexpr auto kResolvedCacheLimit = 512;
 		{ u"maw_ram_limiter_enabled"_q, false },
 		{ u"maw_ram_limit_mb"_q, 512 },
 		{ u"maw_ram_limiter_hard"_q, false },
+
+		{ u"margy_badges"_q, true },
+		{ u"margy_othergram_badges"_q, true },
+		{ u"margy_markup_size"_q, true },
+		{ u"margy_markup_dim"_q, true },
+		{ u"margy_markup_rainbow"_q, true },
+		{ u"margy_markup_button"_q, true },
+		{ u"margy_markup_emoji"_q, true },
+		{ u"margy_markup_outline"_q, true },
+		{ u"margy_profile_banners"_q, true },
+		{ u"margy_profile_gradients"_q, true },
+		{ u"margy_streaks"_q, true },
 	};
 	return result;
 }
