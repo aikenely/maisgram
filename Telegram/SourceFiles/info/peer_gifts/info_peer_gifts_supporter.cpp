@@ -513,7 +513,7 @@ void ShowSupporterGiftBox(
 		not_null<PeerData*> peer,
 		const Extera::SupporterGifts::Gift &gift) {
 	const auto tier = TierKey(gift.artKey);
-	const auto issuer = IssuerLabel(peer, gift);
+	const auto issuer = IssuerLabel(peer, gift.issuerId);
 	const auto recipient = PeerLabel(peer);
 	const auto message = gift.message.isEmpty()
 		? u"Котик Комару • подарок от команды MawGram"_q
