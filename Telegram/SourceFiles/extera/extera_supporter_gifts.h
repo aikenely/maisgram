@@ -2,6 +2,9 @@
 
 #include <QtGui/QImage>
 
+class QPainter;
+class QRectF;
+
 #include <functional>
 
 namespace Extera::SupporterGifts {
@@ -35,6 +38,7 @@ void Refresh(uint64 userId, bool force = false);
 [[nodiscard]] bool CanIssue(uint64 userId);
 void EnsureArtwork(const QString &tier);
 [[nodiscard]] QImage Artwork(const QString &tier);
+void PaintBadge(QPainter &p, const QRectF &rect, const QString &artKey);
 void WatchModeration(uint64 userId);
 [[nodiscard]] Moderation ModerationFor(uint64 userId);
 void SetBanned(

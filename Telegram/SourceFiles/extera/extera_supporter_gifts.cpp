@@ -21,6 +21,10 @@
 #include "window/window_controller.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtGui/QLinearGradient>
+#include <QtGui/QPainter>
+#include <QtGui/QPainterPath>
+#include <QtGui/QPen>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
@@ -352,6 +356,70 @@ QImage Artwork(const QString &tier) {
 	auto &state = GetState();
 	const auto i = state.artwork.find(tier);
 	return (i != end(state.artwork)) ? i->second : QImage();
+}
+
+void PaintBadge(QPainter &p, const QRectF &rect, const QString &artKey) {
+	if (rect.isEmpty()) {
+		return;
+	}
+	const auto tier = (artKey == u"gold"_q || artKey == u"diamond"_q)
+		? artKey
+		: u"silver"_q;
+	EnsureArtwork(tier);
+	const auto art = Artwork(tier);
+	const auto side = std::min(rect.width(), rect.height());
+	const auto circle = QRectF(
+		rect.center().x() - side * 0.5,
+		rect.center().y() - side * 0.5,
+		side,
+		side);
+	p.save();
+	p.setRenderHint(QPainter::Antialiasing, true);
+	p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+	auto grad = QLinearGradient(circle.topLeft(), circle.bottomRight());
+	QColor rim;
+	if (tier == u"gold"_q) {
+		grad.setColorAt(0.0, QColor(255, 226, 128));
+		grad.setColorAt(0.5, QColor(228, 162, 46));
+		grad.setColorAt(1.0, QColor(148, 86, 18));
+		rim = QColor(255, 236, 168);
+	} else if (tier == u"diamond"_q) {
+		grad.setColorAt(0.0, QColor(172, 246, 255));
+		grad.setColorAt(0.5, QColor(56, 186, 224));
+		grad.setColorAt(1.0, QColor(42, 76, 162));
+		rim = QColor(210, 252, 255);
+	} else {
+		grad.setColorAt(0.0, QColor(236, 242, 252));
+		grad.setColorAt(0.5, QColor(156, 170, 196));
+		grad.setColorAt(1.0, QColor(88, 102, 128));
+		rim = QColor(242, 246, 255);
+	}
+	p.setPen(Qt::NoPen);
+	p.setBrush(grad);
+	p.drawEllipse(circle);
+	const auto inner = circle.adjusted(side * 0.08, side * 0.08, -side * 0.08, -side * 0.08);
+	QPainterPath clip;
+	clip.addEllipse(inner);
+	p.save();
+	p.setClipPath(clip);
+	if (!art.isNull()) {
+		p.drawImage(inner, art, QRectF(art.rect()));
+	} else {
+		// Cute round Komaru fallback
+		const auto cx = inner.center().x();
+		const auto cy = inner.center().y();
+		const auto r = inner.width() * 0.36;
+		p.setBrush(QColor(255, 255, 255, 235));
+		p.drawEllipse(QPointF(cx, cy + r * 0.15), r, r * 0.85);
+		p.setBrush(QColor(48, 52, 66));
+		p.drawEllipse(QPointF(cx - r * 0.38, cy + r * 0.1), r * 0.14, r * 0.18);
+		p.drawEllipse(QPointF(cx + r * 0.38, cy + r * 0.1), r * 0.14, r * 0.18);
+	}
+	p.restore();
+	p.setPen(QPen(rim, std::max(1.0, side * 0.08)));
+	p.setBrush(Qt::NoBrush);
+	p.drawEllipse(circle.adjusted(0.5, 0.5, -0.5, -0.5));
+	p.restore();
 }
 
 bool CanIssue(uint64 userId) {

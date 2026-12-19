@@ -565,6 +565,12 @@ TopBar::TopBar(
 					text,
 					supporter);
 			};
+			if (peer->isUser()) {
+				if (const auto gift = Extera::SupporterGifts::ForUser(peerToUser(peer->id).bare)) {
+					Info::PeerGifts::ShowSupporterGiftBox(controller, peer, gift);
+					return;
+				}
+			}
 			if (Extera::PluginTrust::IsTrustedChannel(peer)) {
 				exdToast(tr::lng_exd_badge_trusted(tr::now, lt_name, name));
 				return;

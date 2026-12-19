@@ -55,6 +55,7 @@ public:
 		EmojiStatusId emojiStatusId;
 		DocumentId exdSecond = 0;
 		PeerId margyPeerId = 0;
+		uint64 supporterUserId = 0;
 
 		friend inline bool operator==(Content, Content) = default;
 	};

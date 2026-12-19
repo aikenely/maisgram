@@ -5467,6 +5467,102 @@ void BuildFun(SectionBuilder &builder) {
 				tr::lng_exd_cat_notify_about());
 		});
 		AddAbout(builder, tr::lng_exd_cat_fun_about());
+		builder.addSkip();
+		builder.card([&] {
+			AddToggle(
+				builder,
+				u"margy_badges"_q,
+				rpl::single(u"Значки MargyGram"_q),
+				{ u"margy"_q, u"badge"_q, u"значки"_q, u"бейджи"_q },
+				nullptr,
+				false,
+				&st::menuIconInfo);
+			AddToggle(
+				builder,
+				u"margy_othergram_badges"_q,
+				rpl::single(u"Значки OtherGram"_q),
+				{ u"othergram"_q, u"margy"_q, u"badge"_q, u"значки"_q },
+				nullptr,
+				false,
+				&st::menuIconInfo);
+			AddToggle(
+				builder,
+				u"margy_profile_banners"_q,
+				rpl::single(u"Баннеры профилей MargyGram"_q),
+				{ u"margy"_q, u"banner"_q, u"баннер"_q, u"профиль"_q },
+				nullptr,
+				false,
+				&st::menuIconPhoto);
+			AddToggle(
+				builder,
+				u"margy_profile_gradients"_q,
+				rpl::single(u"Градиенты профилей MargyGram"_q),
+				{ u"margy"_q, u"gradient"_q, u"градиент"_q, u"профиль"_q },
+				nullptr,
+				false,
+				&st::menuIconPalette);
+			AddToggle(
+				builder,
+				u"margy_streaks"_q,
+				rpl::single(u"Серии сообщений (огоньки) MargyGram"_q),
+				{ u"margy"_q, u"streak"_q, u"огонек"_q, u"серия"_q },
+				nullptr,
+				false,
+				&st::menuIconFave);
+		});
+		builder.card([&] {
+			AddToggle(
+				builder,
+				u"margy_markup_size"_q,
+				rpl::single(u"Форматирование: размер текста"_q),
+				{ u"margy"_q, u"markup"_q, u"size"_q, u"размер"_q },
+				nullptr,
+				false,
+				&st::menuIconCustomize);
+			AddToggle(
+				builder,
+				u"margy_markup_dim"_q,
+				rpl::single(u"Форматирование: затемнение текста"_q),
+				{ u"margy"_q, u"markup"_q, u"dim"_q, u"затемнение"_q },
+				nullptr,
+				false,
+				&st::menuIconCustomize);
+			AddToggle(
+				builder,
+				u"margy_markup_rainbow"_q,
+				rpl::single(u"Форматирование: радужный текст"_q),
+				{ u"margy"_q, u"markup"_q, u"rainbow"_q, u"радуга"_q },
+				nullptr,
+				false,
+				&st::menuIconCustomize);
+			AddToggle(
+				builder,
+				u"margy_markup_outline"_q,
+				rpl::single(u"Форматирование: обводка текста"_q),
+				{ u"margy"_q, u"markup"_q, u"outline"_q, u"обводка"_q },
+				nullptr,
+				false,
+				&st::menuIconCustomize);
+			AddToggle(
+				builder,
+				u"margy_markup_button"_q,
+				rpl::single(u"Форматирование: кнопки-ссылки"_q),
+				{ u"margy"_q, u"markup"_q, u"button"_q, u"кнопка"_q },
+				nullptr,
+				false,
+				&st::menuIconLinks);
+			AddToggle(
+				builder,
+				u"margy_markup_emoji"_q,
+				rpl::single(u"Форматирование: кастомные эмодзи"_q),
+				{ u"margy"_q, u"markup"_q, u"emoji"_q, u"эмодзи"_q },
+				nullptr,
+				false,
+				&st::menuIconEmoji);
+		});
+		AddAbout(
+			builder,
+			rpl::single(u"Совместимость с MargyGram (git.narez.xyz/narezany/MargyGram): значки, баннеры и градиенты профилей, серии сообщений и форматирование текста. Каждый элемент можно отключить отдельно."_q));
 	});
 }
 
@@ -5791,102 +5887,6 @@ void BuildOther(SectionBuilder &builder) {
 	PartOther1(builder);
 	PartOther2(builder);
 	PartOther3(builder);
-	builder.addSkip();
-	builder.card([&] {
-		AddToggle(
-			builder,
-			u"margy_badges"_q,
-			rpl::single(u"Значки MargyGram"_q),
-			{ u"margy"_q, u"badge"_q, u"значки"_q, u"бейджи"_q },
-			nullptr,
-			false,
-			&st::menuIconInfo);
-		AddToggle(
-			builder,
-			u"margy_othergram_badges"_q,
-			rpl::single(u"Значки OtherGram"_q),
-			{ u"othergram"_q, u"margy"_q, u"badge"_q, u"значки"_q },
-			nullptr,
-			false,
-			&st::menuIconInfo);
-		AddToggle(
-			builder,
-			u"margy_profile_banners"_q,
-			rpl::single(u"Баннеры профилей MargyGram"_q),
-			{ u"margy"_q, u"banner"_q, u"баннер"_q, u"профиль"_q },
-			nullptr,
-			false,
-			&st::menuIconPhoto);
-		AddToggle(
-			builder,
-			u"margy_profile_gradients"_q,
-			rpl::single(u"Градиенты профилей MargyGram"_q),
-			{ u"margy"_q, u"gradient"_q, u"градиент"_q, u"профиль"_q },
-			nullptr,
-			false,
-			&st::menuIconPalette);
-		AddToggle(
-			builder,
-			u"margy_streaks"_q,
-			rpl::single(u"Серии сообщений (огоньки) MargyGram"_q),
-			{ u"margy"_q, u"streak"_q, u"огонек"_q, u"серия"_q },
-			nullptr,
-			false,
-			&st::menuIconFave);
-	});
-	builder.card([&] {
-		AddToggle(
-			builder,
-			u"margy_markup_size"_q,
-			rpl::single(u"Форматирование: размер текста"_q),
-			{ u"margy"_q, u"markup"_q, u"size"_q, u"размер"_q },
-			nullptr,
-			false,
-			&st::menuIconCustomize);
-		AddToggle(
-			builder,
-			u"margy_markup_dim"_q,
-			rpl::single(u"Форматирование: затемнение текста"_q),
-			{ u"margy"_q, u"markup"_q, u"dim"_q, u"затемнение"_q },
-			nullptr,
-			false,
-			&st::menuIconCustomize);
-		AddToggle(
-			builder,
-			u"margy_markup_rainbow"_q,
-			rpl::single(u"Форматирование: радужный текст"_q),
-			{ u"margy"_q, u"markup"_q, u"rainbow"_q, u"радуга"_q },
-			nullptr,
-			false,
-			&st::menuIconCustomize);
-		AddToggle(
-			builder,
-			u"margy_markup_outline"_q,
-			rpl::single(u"Форматирование: обводка текста"_q),
-			{ u"margy"_q, u"markup"_q, u"outline"_q, u"обводка"_q },
-			nullptr,
-			false,
-			&st::menuIconCustomize);
-		AddToggle(
-			builder,
-			u"margy_markup_button"_q,
-			rpl::single(u"Форматирование: кнопки-ссылки"_q),
-			{ u"margy"_q, u"markup"_q, u"button"_q, u"кнопка"_q },
-			nullptr,
-			false,
-			&st::menuIconLinks);
-		AddToggle(
-			builder,
-			u"margy_markup_emoji"_q,
-			rpl::single(u"Форматирование: кастомные эмодзи"_q),
-			{ u"margy"_q, u"markup"_q, u"emoji"_q, u"эмодзи"_q },
-			nullptr,
-			false,
-			&st::menuIconEmoji);
-	});
-	AddAbout(
-		builder,
-		rpl::single(u"Совместимость с MargyGram (git.narez.xyz/narezany/MargyGram): значки, баннеры и градиенты профилей, серии сообщений и форматирование текста. Каждый элемент можно отключить отдельно."_q));
 	PartOtherSync(builder);
 }
 

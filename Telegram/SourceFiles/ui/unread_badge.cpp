@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "extera/extera_badges.h"
 #include "extera/maw_margygram.h"
+#include "extera/extera_supporter_gifts.h"
 #include "extera/extera_plugin_trust.h"
 #include "extera/extera_plugins_ui.h"
 
@@ -262,26 +263,31 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 		? Extera::BadgeEmoji(descriptor.peer)
 		: DocumentId();
 	const auto margyBadge = Maw::Margy::PrimaryBadgeFor(descriptor.peer);
+	const auto supporterGift = descriptor.peer->isUser()
+		? Extera::SupporterGifts::ForUser(peerToUser(descriptor.peer->id).bare)
+		: Extera::SupporterGifts::Gift();
 	const auto streakDays = descriptor.peer->isUser()
 		? Maw::Margy::StreakDays(peerToUser(descriptor.peer->id).bare)
 		: 0;
-	if (!extera && !trusted && !margyBadge && !streakDays) {
+	if (!extera && !trusted && !margyBadge && !supporterGift && !streakDays) {
 		if (_exteraStatus) {
 			_exteraStatus->painted = false;
 		}
 		return drawGetWidthInner(p, std::move(descriptor));
 	}
-	if (!extera && !trusted && (margyBadge || streakDays)) {
+	if (!extera && !trusted && (margyBadge || supporterGift || streakDays)) {
 		if (_exteraStatus) {
 			_exteraStatus->painted = false;
 		}
 		auto copy = descriptor;
 		const auto size = Ui::Text::AdjustCustomEmojiSize(st::emojiSize);
+		const auto sep = style::ConvertScale(3);
 		const auto badgeW = margyBadge ? size : 0;
+		const auto komaruW = supporterGift ? size : 0;
 		const auto flameW = streakDays ? (size + style::ConvertScale(14)) : 0;
 		const auto reserve = badgeW
-			+ (badgeW && flameW ? style::ConvertScale(3) : 0)
-			+ flameW
+			+ (badgeW && komaruW ? sep : 0) + komaruW
+			+ ((badgeW || komaruW) && flameW ? sep : 0) + flameW
 			+ style::ConvertScale(4)
 			+ st::normalFont->spacew;
 		const auto innerWidth = std::max(
@@ -299,23 +305,19 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 			+ (st::emojiSize - size) / 2;
 		auto added = 0;
 		if (margyBadge) {
-			Maw::Margy::PaintBadge(
-				p,
-				QRectF(x, y, size, size),
-				*margyBadge);
+			Maw::Margy::PaintBadge(p, QRectF(x, y, size, size), *margyBadge);
+			x += size;
+			added += size;
+		}
+		if (supporterGift) {
+			if (added) { x += sep; added += sep; }
+			Extera::SupporterGifts::PaintBadge(p, QRectF(x, y, size, size), supporterGift.artKey);
 			x += size;
 			added += size;
 		}
 		if (streakDays) {
-			if (margyBadge) {
-				const auto sep = style::ConvertScale(3);
-				x += sep;
-				added += sep;
-			}
-			Maw::Margy::PaintStreakFlame(
-				p,
-				QRectF(x, y, flameW, size),
-				streakDays);
+			if (added) { x += sep; added += sep; }
+			Maw::Margy::PaintStreakFlame(p, QRectF(x, y, flameW, size), streakDays);
 			added += flameW;
 		}
 		return result + gap + added;

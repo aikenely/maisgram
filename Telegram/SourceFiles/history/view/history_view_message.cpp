@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "extera/extera_feed.h"
 #include "extera/extera_badges.h"
 #include "extera/maw_margygram.h"
+#include "extera/extera_supporter_gifts.h"
 
 #include "extera/extera_config.h"
 #include "extera/extera_streamer.h"
@@ -2629,9 +2630,15 @@ void Message::paintFromName(
 	const auto margyBadge = from
 		? Maw::Margy::PrimaryBadgeFor(from)
 		: std::nullopt;
-	const auto margySize = Ui::Text::AdjustCustomEmojiSize(st::emojiSize);
+	const auto supporterGift = (from && from->isUser())
+		? Extera::SupporterGifts::ForUser(peerToUser(from->id).bare)
+		: Extera::SupporterGifts::Gift();
+	const auto smallBadgeSize = std::max(12, int(st::msgNameFont->height * 0.78));
 	const auto margyWidth = margyBadge
-		? (margySize + (_exdBadgeStatus ? exdSecondGap : exdGap))
+		? (smallBadgeSize + (_exdBadgeStatus ? exdSecondGap : exdGap))
+		: 0;
+	const auto komaruWidth = supporterGift
+		? (smallBadgeSize + ((_exdBadgeStatus || margyBadge) ? exdSecondGap : exdGap))
 		: 0;
 	const auto exdWidth = (_exdBadgeStatus
 		? (st::dialogsPremiumIcon.icon.width()
@@ -2639,7 +2646,7 @@ void Message::paintFromName(
 			+ (exdSecond
 				? (st::dialogsPremiumIcon.icon.width() + exdSecondGap)
 				: 0))
-		: 0) + margyWidth;
+		: 0) + margyWidth + komaruWidth;
 	const auto via = item->Get<HistoryMessageVia>();
 	const auto viaShown = via && !displayForwardedFrom() && via->width;
 	const auto viaSkipWidth = viaShown
@@ -2710,8 +2717,13 @@ void Message::paintFromName(
 				+ exdSecondGap;
 		}
 		if (margyBadge) {
-			const auto my = y + (st::msgNameFont->height - margySize) / 2.;
-			Maw::Margy::PaintBadge(p, QRectF(x, my, margySize, margySize), *margyBadge);
+			const auto my = y + (st::msgNameFont->height - smallBadgeSize) / 2.;
+			Maw::Margy::PaintBadge(p, QRectF(x, my, smallBadgeSize, smallBadgeSize), *margyBadge);
+			x += smallBadgeSize + exdSecondGap;
+		}
+		if (supporterGift) {
+			const auto ky = y + (st::msgNameFont->height - smallBadgeSize) / 2.;
+			Extera::SupporterGifts::PaintBadge(p, QRectF(x, ky, smallBadgeSize, smallBadgeSize), supporterGift.artKey);
 		}
 		availableLeft += exdWidth;
 		availableWidth -= exdWidth;
