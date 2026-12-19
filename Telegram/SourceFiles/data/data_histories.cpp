@@ -753,8 +753,12 @@ void Histories::sendReadRequest(not_null<History*> history, State &state) {
 	const auto tillId = state.sentReadTill = base::take(state.willReadTill);
 	state.willReadWhen = 0;
 	state.sentReadDone = false;
-	if (Extera::GhostRead()
-		&& !Extera::ConsumeGhostRead(history->peer->id.value)) {
+	const auto keepUnread = Extera::KeepUnread(history->peer->id.value);
+	if (keepUnread || (Extera::GhostRead()
+			&& !Extera::ConsumeGhostRead(history->peer->id.value))) {
+		if (keepUnread) {
+			Extera::ConsumeGhostRead(history->peer->id.value);
+		}
 		state.sentReadDone = true;
 		state.sentReadTill = 0;
 		history->owner().exdRememberGhostRead(history->peer->id, tillId);

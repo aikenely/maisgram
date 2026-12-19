@@ -1489,6 +1489,9 @@ void ApiWrap::markContentsRead(
 		if (!item->markContentsRead(true) || !item->isRegular()) {
 			continue;
 		}
+		if (Extera::KeepUnread(item->history()->peer->id.value)) {
+			continue;
+		}
 		if (const auto channel = item->history()->peer->asChannel()) {
 			channelMarkedIds[channel].push_back(MTP_int(item->id));
 		} else {
@@ -1515,6 +1518,8 @@ void ApiWrap::markContentsRead(
 
 void ApiWrap::markContentsRead(not_null<HistoryItem*> item) {
 	if (!item->markContentsRead(true) || !item->isRegular()) {
+		return;
+	} else if (Extera::KeepUnread(item->history()->peer->id.value)) {
 		return;
 	} else if (Extera::GhostRead()) {
 		return;

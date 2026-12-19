@@ -147,6 +147,7 @@ constexpr auto kResolvedCacheLimit = 512;
 		{ u"profile_music_cover"_q, true },
 		{ u"exd_profile_music_card"_q, true },
 		{ u"keep_locally_peers"_q, QString() },
+		{ u"maw_keep_unread_peers"_q, QString() },
 		{ u"chars_counter"_q, true },
 		{ u"select_service"_q, true },
 		{ u"gif_bot"_q, QString() },
@@ -844,6 +845,30 @@ bool KeepLocallyFor(uint64 peerId) {
 	return String(u"keep_locally_peers"_q).split(
 		',',
 		Qt::SkipEmptyParts).contains(QString::number(peerId));
+}
+
+bool KeepUnread(uint64 peerId) {
+	return String(u"maw_keep_unread_peers"_q).split(
+		',',
+		Qt::SkipEmptyParts).contains(QString::number(peerId));
+}
+
+void SetKeepUnread(uint64 peerId, bool value) {
+	auto list = String(u"maw_keep_unread_peers"_q).split(
+		',',
+		Qt::SkipEmptyParts);
+	const auto key = QString::number(peerId);
+	if (value == list.contains(key)) {
+		return;
+	}
+	if (value) {
+		list.push_back(key);
+	} else {
+		list.removeAll(key);
+	}
+	Config::Instance().setString(
+		u"maw_keep_unread_peers"_q,
+		list.join(','));
 }
 
 void SetKeepLocallyFor(uint64 peerId, bool value) {

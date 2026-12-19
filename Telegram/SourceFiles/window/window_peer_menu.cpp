@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_peer_menu.h"
 #include "extera/extera_cross_send.h"
+#include "extera/extera_config.h"
 #include "extera/extera_streamer.h"
 #include "extera/extera_plugins_ui.h"
 #include "extera/maw_quick_chats_bar.h"
@@ -730,6 +731,9 @@ void Filler::addToggleUnreadMark() {
 			return;
 		}
 		if (unread) {
+			if (const auto h = thread->owningHistory()) {
+				Extera::SetKeepUnread(h->peer->id.value, false);
+			}
 			const auto channel = peer ? peer->asChannel() : nullptr;
 			const auto info = (channel && channel->isCommunity())
 				? channel->communityInfo()
@@ -746,6 +750,27 @@ void Filler::addToggleUnreadMark() {
 			peer->owner().histories().changeDialogUnreadMark(history, true);
 		}
 	}, (unread ? &st::menuIconMarkRead : &st::menuIconMarkUnread));
+	if (history) {
+		const auto peerId = history->peer->id.value;
+		const auto keep = Extera::KeepUnread(peerId);
+		_addAction(
+			keep
+				? u"Отключить нечитайку"_q
+				: u"Нечитайка: оставить чат непрочитанным"_q,
+			[=] {
+				Extera::SetKeepUnread(peerId, !keep);
+				if (!keep) {
+					peer->owner().histories().changeDialogUnreadMark(
+						history,
+						true);
+				}
+				controller->showToast(
+					keep
+						? u"Нечитайка отключена"_q
+						: u"Чат останется непрочитанным"_q);
+			},
+			&st::menuIconMarkUnread);
+	}
 }
 
 void Filler::addNewWindow(bool addSeparator) {
