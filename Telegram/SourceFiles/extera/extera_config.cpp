@@ -277,6 +277,8 @@ constexpr auto kResolvedCacheLimit = 512;
 		{ u"maw_glass_blur"_q, 30 },
 		{ u"maw_glass_opacity"_q, 42 },
 		{ u"maw_glass_bubble_opacity"_q, 54 },
+		{ u"maw_true_clear_enabled"_q, false },
+		{ u"maw_true_clear_opacity"_q, 82 },
 		{ u"maw_glass_border"_q, false },
 		{ u"maw_glass_unified_bg"_q, true },
 		{ u"maw_glass_radius"_q, 18 },

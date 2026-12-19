@@ -386,6 +386,23 @@ void RepaintAllWindows() {
 	}
 }
 
+void ApplyTrueClear() {
+	const auto enabled = Extera::Config::Instance().boolValue(
+		u"maw_true_clear_enabled"_q);
+	const auto opacity = enabled
+		? std::clamp(
+			Extera::Config::Instance().intValue(u"maw_true_clear_opacity"_q),
+			30,
+			100) / 100.
+		: 1.;
+	for (const auto top : QApplication::topLevelWidgets()) {
+		if (top && top->isWindow()
+			&& top->windowType() == Qt::Window) {
+			top->setWindowOpacity(opacity);
+		}
+	}
+}
+
 void SyncSpinTimer() {
 	static base::Timer spinTimer;
 	static auto initialized = false;
@@ -644,6 +661,7 @@ void SyncMd3Palette() {
 		app->setProperty("maw_anim_tick_ms", AnimationTickMs(fps));
 	}
 	Maw::Motion::SyncAppProperty();
+	ApplyTrueClear();
 }
 
 bool Frameless() {
@@ -1729,6 +1747,9 @@ void BuildSettingsContent(
 				if (key == u"maw_glass_blur"_q) {
 					InvalidateCache();
 				}
+				if (key == u"maw_true_clear_opacity"_q) {
+					ApplyTrueClear();
+				}
 				preview->update();
 			});
 			slider->setChangeFinishedCallback([=](float64 progress) {
@@ -1736,6 +1757,9 @@ void BuildSettingsContent(
 				Extera::Config::Instance().setInt(key, val);
 				if (key == u"maw_glass_blur"_q) {
 					InvalidateCache();
+				}
+				if (key == u"maw_true_clear_opacity"_q) {
+					ApplyTrueClear();
 				}
 				preview->update();
 				RepaintAllWindows();
@@ -1746,6 +1770,22 @@ void BuildSettingsContent(
 		addSlider(tr::lng_maw_glass_opacity(), u"maw_glass_opacity"_q, 15, 85, u"%"_q);
 		addSlider(tr::lng_maw_glass_bubble_opacity(), u"maw_glass_bubble_opacity"_q, 20, 95, u"%"_q);
 		addSlider(tr::lng_maw_glass_radius(), u"maw_glass_radius"_q, 8, 28, u" px"_q);
+		const auto trueClearBtn = content->add(object_ptr<Ui::SettingsButton>(
+			content,
+			rpl::single(u"True Clear — полупрозрачное окно"_q),
+			st::settingsButtonNoIcon));
+		trueClearBtn->toggleOn(Extera::Config::Instance().boolChanges(
+			u"maw_true_clear_enabled"_q));
+		trueClearBtn->toggledChanges() | rpl::on_next([=](bool on) {
+			Extera::Config::Instance().setBool(u"maw_true_clear_enabled"_q, on);
+			ApplyTrueClear();
+		}, trueClearBtn->lifetime());
+		addSlider(
+			rpl::single(u"Прозрачность True Clear"_q),
+			u"maw_true_clear_opacity"_q,
+			30,
+			100,
+			u"%"_q);
 
 		// Avatar shape selector (9 shapes + Rotate toggle)
 		Ui::AddSubsectionTitle(content, tr::lng_maw_avatar_shape());
