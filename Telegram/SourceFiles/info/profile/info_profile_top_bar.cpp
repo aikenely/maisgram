@@ -1993,9 +1993,36 @@ void TopBar::paintEdges(
 void TopBar::paintEdges(QPainter &p, const QRect &clip) const {
 	if (!_solidBg) {
 		if (Maw::Glass::Enabled()) {
-			// ContentWidget underneath already paints the glass panel. A
-			// second panel here stacked tint/wallpaper over the top bar and
-			// produced a visibly darker dirty band above the profile tabs.
+			// While the top bar is expanded, ContentWidget underneath already
+			// paints the glass panel, so a second panel here stacked
+			// tint/wallpaper into a dark dirty band above the profile tabs.
+			// Once it is collapsed, scrolled content can pass under the bar,
+			// where this panel is the only readable glass background.
+			if (height() <= QWidget::minimumHeight()) {
+				const auto r = rect();
+				p.save();
+				if (clipTouchesRoundedCorners(clip)) {
+					auto hq = PainterHighQualityEnabler(p);
+					const auto radius = st::boxRadius;
+					QPainterPath path;
+					path.addRoundedRect(
+						r + QMargins{ 0, 0, 0, radius + 1 },
+						radius,
+						radius);
+					p.setClipPath(path, Qt::IntersectClip);
+				} else {
+					p.setClipRect(r.intersected(clip), Qt::IntersectClip);
+				}
+				Maw::Glass::PaintGlassPanel(
+					p,
+					this,
+					QRectF(r),
+					0.,
+					-1.,
+					QColor(),
+					false);
+				p.restore();
+			}
 		} else if (Maw::Glass::Md3ExpressiveMode()) {
 			const auto pal = style::CurrentMd3Palette(
 				Window::Theme::IsNightMode());

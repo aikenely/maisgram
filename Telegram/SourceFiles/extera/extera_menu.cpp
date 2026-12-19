@@ -283,7 +283,6 @@ void QuickRow::updateHovered() {
 			button->update();
 		}
 		update();
-		update();
 	}
 }
 
