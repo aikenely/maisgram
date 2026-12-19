@@ -218,7 +218,6 @@ constexpr auto kResolvedCacheLimit = 512;
 		{ u"ws_proxy_secure"_q, true },
 		{ u"ws_proxy_fake_tls"_q, QString() },
 		{ u"ws_proxy_log"_q, false },
-		{ u"welcome_shown"_q, false },
 		{ u"wizard_shown"_q, true },
 		{ u"changelog_seen"_q, 700400402 },
 		{ u"notify_sound"_q, QString() },
@@ -446,7 +445,7 @@ void Config::load() {
 		_values.insert(u"maw_migrated_ai_opencode_068"_q, true);
 	}
 	if (!_values.contains(u"maw_migrated_rail_ai_068"_q)) {
-		auto items = _values.contains(u"maw_rail_items"_q) ? _values.value(u"maw_rail_items"_q).toString() : u"chats,contacts,calls,saved,settings"_q;
+		auto items = _values.contains(u"maw_rail_items"_q) ? _values.value(u"maw_rail_items"_q).toString() : u"chats,contacts,calls,saved,plugins,settings"_q;
 		if (!items.split(',').contains(u"ai"_q)) {
 			if (items.contains(u"settings"_q)) {
 				items.replace(u"settings"_q, u"ai,settings"_q);
@@ -793,10 +792,6 @@ int Int(const QString &key) {
 
 QString String(const QString &key) {
 	return Config::Instance().stringValue(key);
-}
-
-bool AyuEnabled(const QString &key) {
-	return Bool(key);
 }
 
 const QStringList &GhostKeys() {

@@ -61,7 +61,6 @@ void SetKeepLocallyFor(uint64 peerId, bool value);
 [[nodiscard]] bool KeepUnread(uint64 peerId);
 void SetKeepUnread(uint64 peerId, bool value);
 [[nodiscard]] int RecentStickersLimit(int serverLimit);
-[[nodiscard]] bool AyuEnabled(const QString &key);
 [[nodiscard]] bool GhostActive();
 [[nodiscard]] const QStringList &GhostKeys();
 void SetGhostAll(bool enabled);

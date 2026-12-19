@@ -455,7 +455,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			st::settingsButtonNoIcon));
 		resetBtn->setClickedCallback([=] {
 			auto &cfg = Extera::Config::Instance();
-			cfg.setString(QString::fromLatin1(kKeyItems), u"chats,contacts,calls,saved,settings"_q);
+			cfg.setString(QString::fromLatin1(kKeyItems), u"chats,contacts,calls,saved,plugins,settings"_q);
 			cfg.setInt(QString::fromLatin1(kKeyNavPos), 0);
 			cfg.setBool(QString::fromLatin1(kKeyShowMenu), true);
 			cfg.setBool(QString::fromLatin1(kKeyShowTheme), true);
