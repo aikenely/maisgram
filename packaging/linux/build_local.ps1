@@ -103,7 +103,7 @@ cd /usr/src/tdesktop/Telegram
   -DTDESKTOP_API_TEST=ON \
   -DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
   -DDESKTOP_APP_DISABLE_AUTOUPDATE=ON
-cmake --build /usr/src/tdesktop/out --config Release --target Telegram -- -j$(nproc)
+cmake --build /usr/src/tdesktop/out --config Release --target Telegram -- -j4
 '@ -replace "`r`n", "`n"
 
 $BuildScriptPath = Join-Path $OutLinux "run_build.sh"
