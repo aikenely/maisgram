@@ -426,7 +426,7 @@ void SupporterGiftCard::paintEvent(QPaintEvent *e) {
 
 	const auto tier = TierKey(_gift.artKey);
 	const auto elapsed = _shimmerStarted
-		? std::max(crl::now() - _shimmerStarted, crl::time(0))
+		? std::max<crl::time>(crl::now() - _shimmerStarted, 0)
 		: crl::time(0);
 	const auto phase = double(elapsed % kShimmerPeriod)
 		/ double(kShimmerPeriod);
