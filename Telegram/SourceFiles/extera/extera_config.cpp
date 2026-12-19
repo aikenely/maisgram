@@ -46,7 +46,7 @@ constexpr auto kResolvedCacheLimit = 512;
 		{ u"ayu_ghost_online"_q, true },
 		{ u"ayu_ghost_typing"_q, true },
 		{ u"ayu_ghost_offline"_q, true },
-		{ u"ayu_ghost_read_after"_q, true },
+		{ u"ayu_ghost_read_after"_q, false },
 		{ u"ayu_save_deleted"_q, true },
 		{ u"ghost_read"_q, true },
 		{ u"ghost_stories"_q, true },
