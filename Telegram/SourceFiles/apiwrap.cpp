@@ -1486,10 +1486,9 @@ void ApiWrap::markContentsRead(
 		QVector<MTPint>>();
 	markedIds.reserve(items.size());
 	for (const auto &item : items) {
-		if (!item->markContentsRead(true) || !item->isRegular()) {
-			continue;
-		}
-		if (Extera::KeepUnread(item->history()->peer->id.value)) {
+		if (!item->isRegular()
+			|| Extera::KeepUnread(item->history()->peer->id.value)
+			|| !item->markContentsRead(true)) {
 			continue;
 		}
 		if (const auto channel = item->history()->peer->asChannel()) {
@@ -1517,11 +1516,13 @@ void ApiWrap::markContentsRead(
 }
 
 void ApiWrap::markContentsRead(not_null<HistoryItem*> item) {
-	if (!item->markContentsRead(true) || !item->isRegular()) {
-		return;
-	} else if (Extera::KeepUnread(item->history()->peer->id.value)) {
+	if (!item->isRegular()
+		|| Extera::KeepUnread(item->history()->peer->id.value)) {
 		return;
 	} else if (Extera::GhostRead()) {
+		return;
+	}
+	if (!item->markContentsRead(true)) {
 		return;
 	}
 	const auto ids = MTP_vector<MTPint>(1, MTP_int(item->id));

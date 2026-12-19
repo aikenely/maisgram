@@ -715,6 +715,7 @@ void Filler::addToggleFolder() {
 }
 
 void Filler::addToggleUnreadMark() {
+	const auto controller = _controller;
 	const auto peer = _peer;
 	const auto unread = MarkAsReadMenu::IsUnreadThread(_thread);
 	const auto history = _request.key.history();
@@ -731,8 +732,8 @@ void Filler::addToggleUnreadMark() {
 			return;
 		}
 		if (unread) {
-			if (const auto h = thread->owningHistory()) {
-				Extera::SetKeepUnread(h->peer->id.value, false);
+			if (history) {
+				Extera::SetKeepUnread(history->peer->id.value, false);
 			}
 			const auto channel = peer ? peer->asChannel() : nullptr;
 			const auto info = (channel && channel->isCommunity())
