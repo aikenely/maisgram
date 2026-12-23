@@ -43,8 +43,8 @@ jobs:
           path: |
             TBuild/Libraries
             TBuild/ThirdParty
-          key: libs-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: libs-v1-
+          key: libs-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: libs-v2-
  
       - &nodumpsyms
         name: Patch prepare.py (dump_syms, yanked serde)
@@ -76,12 +76,14 @@ jobs:
           call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 -vcvars_ver=14.44 || exit /b 1
           call tdesktop\Telegram\build\prepare\win.bat silent || exit /b 1
  
+      # Qt-6.x.x хранит нужные .obj в lib/objects-*, их не трогаем
       - name: Remove intermediate files
         if: always()
-        shell: cmd
+        shell: bash
         run: |
-          if exist TBuild\Libraries del /s /q TBuild\Libraries\*.obj TBuild\Libraries\*.pch >nul 2>&1
-          exit /b 0
+          if [ -d TBuild/Libraries ]; then
+            find TBuild/Libraries -type f \( -name '*.obj' -o -name '*.pch' \) -not -path '*/Qt-*' -delete
+          fi
  
       - name: Save libraries
         if: always()
@@ -90,7 +92,7 @@ jobs:
           path: |
             TBuild/Libraries
             TBuild/ThirdParty
-          key: libs-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          key: libs-v2-${{ github.run_id }}-${{ github.run_attempt }}
  
   build:
     name: MaisGram.exe
