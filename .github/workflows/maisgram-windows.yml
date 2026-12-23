@@ -1,0 +1,113 @@
+name: MaisGram Windows
+
+# Только ручной запуск
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maisgram-windows
+
+jobs:
+  libs:
+    name: Libraries
+    runs-on: windows-latest
+    timeout-minutes: 360
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+        with:
+          path: TBuild/tdesktop
+
+      - &submodules
+        name: Submodules (lib_ui from own copy)
+        shell: bash
+        working-directory: TBuild/tdesktop
+        run: |
+          git config --global core.longpaths true
+          git submodule init
+          git config submodule.Telegram/lib_ui.url https://github.com/aikenely/maisgram-lib-ui.git
+          git submodule update
+          git submodule foreach 'git submodule update --init --recursive'
+
+      - &python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - &restore
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            TBuild/Libraries
+            TBuild/ThirdParty
+          key: libs-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: libs-v1-
+
+      - &prepare
+        name: Prepare libraries
+        shell: cmd
+        timeout-minutes: 300
+        working-directory: TBuild
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VS=%%i"
+          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 -vcvars_ver=14.44 || exit /b 1
+          call tdesktop\Telegram\build\prepare\win.bat silent || exit /b 1
+
+      - name: Remove intermediate files
+        if: always()
+        shell: cmd
+        run: |
+          if exist TBuild\Libraries del /s /q TBuild\Libraries\*.obj TBuild\Libraries\*.pch >nul 2>&1
+          exit /b 0
+
+      - name: Save libraries
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            TBuild/Libraries
+            TBuild/ThirdParty
+          key: libs-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
+  build:
+    name: MaisGram.exe
+    needs: libs
+    runs-on: windows-latest
+    timeout-minutes: 360
+    steps:
+      - *checkout
+      - *submodules
+      - *python
+      - *restore
+      - *prepare
+
+      - name: Build
+        shell: cmd
+        working-directory: TBuild/tdesktop/Telegram
+        env:
+          API_ID: ${{ secrets.TDESKTOP_API_ID }}
+          API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+        run: |
+          if "%API_ID%"=="" (echo Secret TDESKTOP_API_ID is missing & exit /b 1)
+          if "%API_HASH%"=="" (echo Secret TDESKTOP_API_HASH is missing & exit /b 1)
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VS=%%i"
+          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 -vcvars_ver=14.44 || exit /b 1
+          call configure.bat x64 -D TDESKTOP_API_ID=%API_ID% -D TDESKTOP_API_HASH=%API_HASH% || exit /b 1
+          cmake --build ..\out --config Release --parallel || exit /b 1
+
+      - name: Pack with password
+        shell: cmd
+        env:
+          PASS: ${{ secrets.ARCHIVE_PASSWORD }}
+        run: |
+          if "%PASS%"=="" (echo Secret ARCHIVE_PASSWORD is missing & exit /b 1)
+          7z a -p"%PASS%" -mhe=on MaisGram.7z .\TBuild\tdesktop\out\Release\*.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MaisGram-windows-x64
+          path: MaisGram.7z
+          retention-days: 3
