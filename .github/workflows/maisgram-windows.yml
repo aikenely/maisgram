@@ -46,6 +46,11 @@ jobs:
           key: libs-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: libs-v1-
 
+      - &nodumpsyms
+        name: Skip dump_syms (crash reports are disabled)
+        shell: bash
+        run: sed -i '/gyp dump_syms.gyp/d; /msbuild -m dump_syms.vcxproj/d' TBuild/tdesktop/Telegram/build/prepare/prepare.py
+
       - &prepare
         name: Prepare libraries
         shell: cmd
@@ -82,6 +87,7 @@ jobs:
       - *submodules
       - *python
       - *restore
+      - *nodumpsyms
       - *prepare
 
       - name: Build
@@ -95,7 +101,7 @@ jobs:
           if "%API_HASH%"=="" (echo Secret TDESKTOP_API_HASH is missing & exit /b 1)
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VS=%%i"
           call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 -vcvars_ver=14.44 || exit /b 1
-          call configure.bat x64 -D TDESKTOP_API_ID=%API_ID% -D TDESKTOP_API_HASH=%API_HASH% || exit /b 1
+          call configure.bat x64 -D TDESKTOP_API_ID=%API_ID% -D TDESKTOP_API_HASH=%API_HASH% -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON || exit /b 1
           cmake --build ..\out --config Release --parallel || exit /b 1
 
       - name: Pack with password
