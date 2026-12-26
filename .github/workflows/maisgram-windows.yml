@@ -118,6 +118,7 @@ jobs:
           if "%API_HASH%"=="" (echo Secret TDESKTOP_API_HASH is missing & exit /b 1)
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VS=%%i"
           call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 -vcvars_ver=14.44 || exit /b 1
+          set "CL=/Zm200"
           call configure.bat x64 -D TDESKTOP_API_ID=%API_ID% -D TDESKTOP_API_HASH=%API_HASH% -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON || exit /b 1
           cmake --build ..\out --config Release --parallel 1 -- /p:CL_MPCount=1 || exit /b 1
 
